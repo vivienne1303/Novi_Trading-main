@@ -1,0 +1,32 @@
+{
+  "name": "novi-trading-agent",
+  "version": "0.1.0",
+  "description": "Novi \u2014 an autonomous, rule-based paper-trading agent for Solana tokens.",
+  "type": "module",
+  "main": "dist/agent.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "node dist/agent.js",
+    "dev": "tsx src/agent.ts",
+    "paper": "tsx scripts/paperTrader.ts",
+    "backtest": "tsx src/backtest/runBacktest.ts",
+    "recalibrate-novi": "tsx scripts/recalibrateNoviAutomation.ts",
+    "adapt-novi": "tsx scripts/adaptNoviFromBacktest.ts",
+    "sweep-breakout": "tsx scripts/sweepBreakout.ts",
+    "selftest": "tsx scripts/selfTest.ts && tsx scripts/weekSelfTest.ts",
+    "regime-check": "tsx scripts/regimeCheck.ts",
+    "week": "tsx scripts/weekPlan.ts"
+  },
+  "dependencies": {
+    "node-fetch": "^3.3.2",
+    "dotenv": "^16.4.5",
+    "@solana/web3.js": "^1.95.2",
+    "bs58": "^6.0.0",
+    "@modelcontextprotocol/sdk": "^1.0.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4",
+    "tsx": "^4.16.5",
+    "@types/node": "^20.14.2"
+  }
+}
