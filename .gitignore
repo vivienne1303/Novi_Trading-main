@@ -1,5 +1,6 @@
 node_modules/
 dist/
+paper-logs/
 .env
 *.json.bak
 novi-wallet.json

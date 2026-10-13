@@ -21,6 +21,7 @@ import { checkBalanceDrift } from "./balanceCheck.js";
 import { getMintDecimals } from "./tokenDecimals.js";
 
 const config = loadConfig();
+let paperBuyPending = !config.liveTrading && process.env.PAPER_BUY_NOW === "true";
 const portfolio = new PaperPortfolio(config.startingBalanceUsdc);
 const riskState = newRiskState(config.startingBalanceUsdc);
 const priceHistory: Map<string, number[]> = new Map();
@@ -127,6 +128,7 @@ async function tick(): Promise<void> {
   updateDrawdownKillSwitch(riskState, config, portfolio.totalEquity(priceMap));
 
   for (const { mint, price } of prices) {
+    if (!Number.isFinite(price) || price <= 0) continue;
     const history = priceHistory.get(mint) ?? [];
     history.push(price);
     if (history.length > MAX_HISTORY) history.shift();
@@ -160,7 +162,14 @@ async function tick(): Promise<void> {
     }
 
     // 2. Evaluate the rule-based strategy.
-    const decision = evaluateStrategy(mint, history, config);
+    let decision = evaluateStrategy(mint, history, config);
+    if (paperBuyPending && mint === "So11111111111111111111111111111111111111112") {
+      paperBuyPending = false;
+      decision = {
+        mint, signal: "BUY", reason: "MANUAL PAPER DEMO: immediate entry requested; not a strategy signal.",
+        smaFast: price, smaSlow: price, smaTrend: null, rsi: 50,
+      };
+    }
     if (!decision) continue; // not enough history yet
 
     if (config.exitOnSignal && decision.signal === "SELL" && portfolio.openPositions.has(mint)) {
@@ -258,8 +267,17 @@ async function main() {
     }, config.pollIntervalMs);
   }
 
-  await tick();
-  setInterval(tick, config.pollIntervalMs);
+  // Do not overlap network requests: retries may outlast a polling interval.
+  const poll = async () => {
+    try {
+      await tick();
+    } catch (err) {
+      logger.error(`Tick failed: ${(err as Error).message}`);
+    } finally {
+      setTimeout(poll, config.pollIntervalMs);
+    }
+  };
+  await poll();
 }
 
 main().catch((err) => {

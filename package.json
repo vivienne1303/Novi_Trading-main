@@ -9,6 +9,8 @@
     "start": "node dist/agent.js",
     "dev": "tsx src/agent.ts",
     "paper": "tsx scripts/paperTrader.ts",
+    "paper-perps": "tsx scripts/paperPerps.ts",
+    "test-perps": "npm run build && node scripts/perpsSelfTest.mjs",
     "backtest": "tsx src/backtest/runBacktest.ts",
     "recalibrate-novi": "tsx scripts/recalibrateNoviAutomation.ts",
     "adapt-novi": "tsx scripts/adaptNoviFromBacktest.ts",

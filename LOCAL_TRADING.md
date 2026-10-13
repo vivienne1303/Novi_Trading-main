@@ -1,5 +1,37 @@
 # Run locally and understand the algorithm
 
+## Paper perpetuals experiment
+
+`npm.cmd run paper-perps` starts a separate SOL perps simulator with $1,000
+fake cash. For an immediate demo entry, use:
+
+```powershell
+npm.cmd run paper-perps -- --long-now
+# OR, to profit from a falling simulated price:
+npm.cmd run paper-perps -- --short-now
+```
+
+It uses $100 isolated margin and 2x leverage ($200 entry notional), one
+position at a time. Long gains on rising prices; short gains on falling prices.
+Automatic entries use 5/20-poll SMA crossovers in either direction after at
+least 21 samples. Exits occur at a 2% adverse or 4% favourable price move.
+It does not use the spot bot's trend/RSI filters or risk manager.
+
+Costs are assumed: 0.06% per-side notional fees, 0.05% per-side slippage,
+and continuous funding of +0.01% per eight hours (long pays, short receives).
+Liquidation occurs when remaining isolated collateral reaches 0.5% of current
+notional plus the exit fee; this simplified model forfeits the remaining
+isolated margin. Other paper cash is protected. No exchange is connected.
+
+Jupiter/Binance spot prices proxy a perps mark price. Real perps basis,
+funding, liquidation penalties and settlement mechanics differ. Stops are
+checked only on successful polls and can be missed during outages. This is
+not a validated strategy or an exchange-accurate backtest.
+
+Each session logs JSONL to `paper-logs/` (ignored by Git). Restart resets the
+account; Ctrl+C stops monitoring and does not close or resume the position.
+Your real Novi wallet is never accessed. Test with `npm.cmd run test-perps`.
+
 This is a rules-based bot. It needs market prices, but does not need an AI
 API to decide trades. Historical SOL candles come from Binance's public API;
 the current paper price feed uses Jupiter. Keyless availability depends on
@@ -31,6 +63,20 @@ It runs until Ctrl+C. Do not use `adapt-novi`, `recalibrate-novi`, or commands
 with `--send` for this local paper experiment: those manage remote trading.
 
 ## What the code actually does
+
+The paper feed retries Jupiter once with a five-second timeout per request.
+If SOL is still unavailable, it tries Binance SOLUSDT as a paper-only proxy
+(USDT approximated as USD), logging the source switch. If both fail, it skips
+the tick; stops cannot be evaluated while prices are unavailable. Polls run
+sequentially. Run `npm.cmd run build` then
+`node scripts/priceFeedSelfTest.mjs` for the offline feed failure checks.
+
+To try one immediate simulated SOL entry, stop the existing process with
+Ctrl+C, then run `npm.cmd run paper -- --buy-now`. It buys at the first valid
+quote if risk checks approve, using the configured position allocation (10%
+by default). Normal automatic exit rules still apply. This is a manual demo,
+not evidence that the strategy found an opportunity. Restarting resets the
+simulated account; it does not change Novi's real wallet.
 
 `src/strategy.ts` emits a decision plus its reason. The default is `trend`:
 
