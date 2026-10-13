@@ -2,6 +2,50 @@
 
 ## Paper perpetuals experiment
 
+### Micro and macro paper modes
+
+To experiment with both horizons and configurable leverage:
+
+```powershell
+npm.cmd run paper-perps -- --mode dual --leverage 5 --margin 50 --entry trend
+```
+
+These are experimental simulation settings, not calibrated recommendations.
+Leverage accepts 1–5x. `dual` splits $1,000 into independent $500 micro and
+macro accounts. With $50 margin at 5x, each position has $250 notional.
+The micro account uses 15-second samples, a 0.3% stop and 0.6% target;
+macro uses five-minute samples, a 2% stop and 4% target. Both use 5/20
+sample averages. Micro warms up in roughly five minutes, macro in roughly
+95 minutes. Network delay increases these times. These are sampled spot
+quotes, not completed candles; macro exits are still checked every poll.
+
+`--entry trend` enters in the direction of the averages after warmup,
+even if a crossover occurred before warmup finished. `--entry cross`
+(default) waits for a new crossover. After exiting, each account waits
+at least one sampling interval before re-entry. Trend entry may repeatedly
+enter a losing trend; no profitability or account drawdown guarantee exists.
+Use `--mode micro` or `--mode macro` to give one horizon the full balance.
+Manual `--long-now`/`--short-now` opens a demo in each selected account.
+
+Terminal and JSONL records now show combined P&L and account return using
+estimated net equity if closed, including exit fees and slippage. Equity
+also shows the mark-to-market value. During outages, the last valuation is
+stale; stops cannot execute. Returns include assumed funding when positions
+are updated. Round-trip fees and slippage consume approximately 0.22% of
+price movement before funding. Higher leverage increases both P&L and these
+costs relative to margin, so it does not make a sub-cost move profitable.
+The two accounts can hold opposite positions and both incur costs.
+
+The command without options now uses the experimental `frequent` profile:
+3/10 price-check averages, 15-second samples, trend entries, a 0.3% stop and
+0.6% target. It keeps $100 margin, 2x leverage, one position and a one-sample
+cooldown after exit. Ten observations warm up the averages; subsequent flat
+checks can enter an existing trend. More opportunities also mean more fee
+exposure; profitability has not been established. The original configuration
+remains available with `npm.cmd run paper-perps -- --mode classic --entry cross`.
+`npm.cmd run test-perps` runs automated checks, including a synthetic trend
+replay comparing completed trades; it does not start paper trading.
+
 `npm.cmd run paper-perps` starts a separate SOL perps simulator with $1,000
 fake cash. For an immediate demo entry, use:
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { PaperPerps } from "../dist/perps.js";
+import { perpsProfiles, perpsSignal } from "../dist/perpsProfiles.js";
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} != ${b}`);
 for (const side of ["long", "short"]) {
   const a = new PaperPerps(1000, 0, 0.005, 0, 0);
@@ -45,4 +46,58 @@ assert.throws(() => bad.open("long", 100, 1000, 2, 0));
 bad.open("long", 100, 100, 2, 0);
 assert.throws(() => bad.open("short", 100, 100, 2, 0));
 assert.throws(() => bad.update(100, -1));
+for (const side of ["long", "short"]) {
+  const a = new PaperPerps(1000, 0, 0.005, 0, 0);
+  a.open(side, 100, 100, 5, 0);
+  near(a.equity(side === "long" ? 100.6 : 99.4), 1003);
+  assert.equal(a.update(side === "long" ? 100.7 : 99.3, 1,
+    perpsProfiles.micro.stop, perpsProfiles.micro.target), "TARGET");
+  const net = new PaperPerps();
+  net.open(side, 100, 100, 5, 0);
+  const expected = net.liquidationEquity(101);
+  net.close(101);
+  near(net.cash, expected);
+}
+const rising = Array.from({ length: 21 }, (_, i) => 100 + i);
+assert.equal(perpsSignal(rising, perpsProfiles.micro, "cross"), null,
+  "An existing trend must not be mistaken for a fresh crossover");
+assert.equal(perpsSignal(rising, perpsProfiles.micro, "trend"), "long");
+assert.equal(perpsSignal([...rising].reverse(), perpsProfiles.macro, "trend"), "short");
+assert.equal(perpsSignal(rising.slice(0, 19), perpsProfiles.micro, "trend"), null);
+assert.equal(perpsSignal(Array(21).fill(100), perpsProfiles.micro, "trend"), null);
+const higher = new PaperPerps(), lower = new PaperPerps();
+higher.open("long", 100, 100, 5, 0);
+lower.open("long", 100, 100, 2, 0);
+near(1000 - higher.liquidationEquity(100), (1000 - lower.liquidationEquity(100)) * 2.5);
 console.log("PASS: long/short P&L, leverage, fees, slippage, funding, isolated liquidation, exits and invalid entries");
+console.log("PASS: micro exits, leveraged small moves, net close valuation, proportional costs and trend entry");
+// Replay an unseen synthetic steady trend: compare actual completed paper trades,
+// including modeled fees/slippage, rather than merely counting entry signals.
+function replay(profile, entry) {
+  const account = new PaperPerps();
+  const history = [];
+  let exits = 0, cooldownUntil = 0;
+  for (let i = 0; i < 120; i++) {
+    const price = 100 * 1.001 ** i, now = i * 15_000;
+    history.push(price);
+    if (history.length > profile.slow + 1) history.shift();
+    if (account.position) {
+      if (account.update(price, now, profile.stop, profile.target)) {
+        exits++; cooldownUntil = now + profile.sampleMs;
+      }
+      continue;
+    }
+    if (now < cooldownUntil) continue;
+    const side = perpsSignal(history, profile, entry);
+    if (side) account.open(side, price, 100, 2, now);
+  }
+  return exits;
+}
+assert.equal(perpsSignal(rising.slice(0, 9), perpsProfiles.frequent, "trend"), null);
+assert.equal(perpsSignal(rising.slice(0, 10), perpsProfiles.frequent, "trend"), "long");
+assert.equal(perpsSignal(rising.slice(0, 10).reverse(), perpsProfiles.frequent, "trend"), "short");
+assert.equal(perpsSignal(Array(10).fill(100), perpsProfiles.frequent, "trend"), null);
+const frequentExits = replay(perpsProfiles.frequent, "trend");
+const classicExits = replay(perpsProfiles.classic, "cross");
+assert.ok(frequentExits >= 5 && frequentExits > classicExits);
+console.log(`PASS: synthetic trend completed trades: frequent=${frequentExits}, classic=${classicExits}; not a profitability backtest`);

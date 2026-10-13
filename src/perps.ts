@@ -45,6 +45,14 @@ export class PaperPerps {
     const p = this.position;
     return this.cash + (p ? Math.max(0, p.margin + this.pnl(price) - p.funding) : 0);
   }
+  // Net equity if closed at this quote, including exit slippage and fees.
+  liquidationEquity(price: number) {
+    this.validPrice(price);
+    const p = this.position;
+    if (!p) return this.cash;
+    const exit = price * (1 + (p.side === "long" ? -this.slippage : this.slippage));
+    return this.cash + Math.max(0, p.margin + this.pnl(exit) - p.funding - p.quantity * exit * this.fee);
+  }
   update(price: number, now: number, stop = 0.02, target = 0.04): string | null {
     this.validPrice(price);
     const p = this.position;

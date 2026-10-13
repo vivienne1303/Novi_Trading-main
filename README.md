@@ -1,5 +1,10 @@
 # Novi — Autonomous Solana Trading Agent (Paper Trading)
 
+For the current fee-aware **spot Bollinger/RSI mean-reversion** experiment
+across SOL/ETH/BTC, with no leverage and one position, see
+[SPOT_MEAN_REVERSION.md](SPOT_MEAN_REVERSION.md).
+Start with `npm run spot-backtest`, then `npm run paper-spot`.
+
 Novi watches live Solana token prices, decides BUY/SELL/HOLD using a
 rule-based strategy, and executes trades against a **simulated** wallet —
 no real funds, no real transactions. It's built so the "rules and risk"
@@ -8,6 +13,10 @@ logic is exactly what you'd swap a real Jupiter swap execution into later.
 For the local SOL paper-trading workflow and a plain-language explanation of
 the rules, see [LOCAL_TRADING.md](LOCAL_TRADING.md). Use `npm run paper` to
 force simulation regardless of your `.env` live-trading setting.
+
+For SOL/BTC/ETH paper perpetuals using exchange marks, published funding,
+shared account limits, frozen historical tests and resumable 21-day forward
+testing, see [MULTI_MARKET_PERPS.md](MULTI_MARKET_PERPS.md).
 
 ## How it works
 
