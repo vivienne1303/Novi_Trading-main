@@ -101,3 +101,19 @@ const frequentExits = replay(perpsProfiles.frequent, "trend");
 const classicExits = replay(perpsProfiles.classic, "cross");
 assert.ok(frequentExits >= 5 && frequentExits > classicExits);
 console.log(`PASS: synthetic trend completed trades: frequent=${frequentExits}, classic=${classicExits}; not a profitability backtest`);
+for (const side of ["long", "short"]) {
+  const account = new PaperPerps();
+  account.open(side, 100, 100, 2, 0);
+  // A 0.6% gross move passes the former percentage target, but nets under $1.
+  assert.equal(account.update(side === "long" ? 100.6 : 99.4, 15_000, 0.003, 0.006, 1), null);
+  assert.equal(account.update(side === "long" ? 100.8 : 99.2, 30_000, 0.003, 0.006, 1), "TARGET");
+  assert.ok(account.cash >= 1001);
+  const funded = new PaperPerps(1000, 0.0006, 0.005, 0.02);
+  funded.open(side, 100, 100, 2, 0);
+  funded.update(side === "long" ? 100.8 : 99.2, 28_800_000, 0.003, 0.006, 1);
+  assert.equal(funded.position === null, side === "short", "Funding must affect net take-profit");
+  const stopped = new PaperPerps();
+  stopped.open(side, 100, 100, 2, 0);
+  assert.equal(stopped.update(side === "long" ? 99 : 101, 15_000, 0.003, 0.006, 1), "STOP");
+}
+console.log("PASS: $1 net target includes both fees, slippage and accrued funding; stop retained");

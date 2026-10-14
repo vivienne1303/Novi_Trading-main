@@ -27,7 +27,10 @@
     "sweep-breakout": "tsx scripts/sweepBreakout.ts",
     "selftest": "tsx scripts/selfTest.ts && tsx scripts/weekSelfTest.ts",
     "regime-check": "tsx scripts/regimeCheck.ts",
-    "week": "tsx scripts/weekPlan.ts"
+    "week": "tsx scripts/weekPlan.ts",
+    "web": "tsx src/web/server.ts",
+    "web:start": "node dist/web/server.js",
+    "test-web": "npm run build && node scripts/webSelfTest.mjs"
   },
   "dependencies": {
     "node-fetch": "^3.3.2",

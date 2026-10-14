@@ -110,6 +110,8 @@ export async function runSpotForward(dir: string, days = 21, once = false, provi
         }
         const commitTime = Date.now();
         account.risk(commitTime);
+        const webPaused = existsSync(join(dir, "web-pause.request"));
+        if (webPaused && account.state.pending) account.cancelEntry("dashboard pause: no new paper entries");
         // Manage existing exposure even if another market or its candles are unavailable.
         const held = account.state.position;
         if (held) {
@@ -125,7 +127,7 @@ export async function runSpotForward(dir: string, days = 21, once = false, provi
             account.fillEntry(account.state.books[symbol], instruments[symbol], commitTime);
           }
         }
-        if (isNewMinute && commitTime < state.end) {
+        if (isNewMinute && commitTime < state.end && !webPaused) {
           if (rules.meanReversion) {
             const plans: Plan[] = [], evaluations: Record<string, Evaluation> = {};
             for (const symbol of rules.symbols) {

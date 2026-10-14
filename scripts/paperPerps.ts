@@ -50,7 +50,7 @@ function log(event: string) {
   const pnl = netEquity - startingBalance;
   const returnPct = pnl / startingBalance * 100;
   const record = { time: new Date().toISOString(), event, price: lastPrice, mode, leverage, margin,
-    entry, equity, netEquity, pnl, returnPct, accounts };
+    entry, netProfitTarget: 1, equity, netEquity, pnl, returnPct, accounts };
   appendFileSync(file, JSON.stringify(record) + "\n");
   console.log(`${record.time} ${event} | Equity $${equity.toFixed(2)} | Net if closed $${netEquity.toFixed(2)}` +
     ` | P&L $${pnl.toFixed(2)} (${returnPct.toFixed(3)}%) | ` +
@@ -59,7 +59,7 @@ function log(event: string) {
 }
 console.log(`PAPER PERPS ONLY: $1,000 total simulated, ${leverage}x leverage, $${margin} margin per account/trade.`);
 console.log("Dual splits the balance equally between independent micro and macro accounts; each may hold one position.");
-for (const s of sleeves) console.log(`${s.profile.name}: ${s.profile.fast}/${s.profile.slow} averages, ${s.profile.sampleMs / 1000}s samples, stop ${s.profile.stop * 100}%, target ${s.profile.target * 100}%, entry ${entry}.`);
+for (const s of sleeves) console.log(`${s.profile.name}: ${s.profile.fast}/${s.profile.slow} averages, ${s.profile.sampleMs / 1000}s samples, stop ${s.profile.stop * 100}%, target $1 net profit per trade, entry ${entry}.`);
 console.log("Fee 0.06%/side, slippage 0.05%/side: approximately 0.22% round-trip price cost before funding.");
 console.log("Leverage multiplies gains, losses and costs on margin; it does not remove the cost of small moves.");
 console.log("Spot price proxy; assumed +0.01%/8h funding, approximate liquidation. Sampled quotes are not candles.");
@@ -81,7 +81,7 @@ async function tick() {
         s.lastSample = now;
       }
       if (account.position) {
-        const exit = account.update(lastPrice, now, profile.stop, profile.target);
+        const exit = account.update(lastPrice, now, profile.stop, profile.target, 1);
         if (exit) s.cooldownUntil = now + profile.sampleMs;
         log(`${profile.name}: ${exit ?? "HOLD"}`);
         continue;

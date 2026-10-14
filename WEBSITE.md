@@ -1,0 +1,157 @@
+# Novi local website
+
+Public hosted interface: https://novi-trading-web.officiallyrichard.chatgpt.site
+
+See [LIVE_WEBSITE_SETUP.md](LIVE_WEBSITE_SETUP.md) for the deployed interface,
+setup responsibilities and the outstanding payment/trading integrations.
+The hosted interface includes a demo and wallet connection; your local paper
+account and its password endpoint are not exposed by the public deployment.
+
+## Wallet and membership setup
+
+The landing page supports Phantom and Solflare injected browser-extension
+connections and displays the selected public Solana address. Wallet rejection,
+account changes and disconnection are handled. No signing or transaction method
+is invoked; a connection is not verified wallet authentication or trading
+authority. Refresh loses the in-memory selection. Existing password-protected
+paper account access remains separate from the connected wallet.
+
+Low risk / low reward, medium risk / medium reward, and high risk / high reward
+are selectable product previews, not active strategy configurations. Numerical
+limits require validation in separate paper experiments. Labels do not promise
+returns or preservation of funds.
+
+Wallet trading requires a subscription in the proposed product flow. Checkout
+will use **20 USDC per calendar month on Solana mainnet**, paid to
+`BjE9givgn76we7v5tFAWe8km5wyP7cnaWDZqGm3ZGz5N`. Renewals require a new
+wallet-approved payment; automatic payment collection is not authorized.
+Jupiter spot swaps with **unattended, revocable limits** are the selected
+execution model. A subscription is not spending authority.
+Checkout
+and execution remain disabled pending payment integration, verified
+server-side entitlements, wallet challenge authentication, and the selected
+venue/authorization model. No subscription is charged or fabricated. The
+existing Bybit paper history is not the connected wallet's portfolio.
+Validate the wallet UI logic with `node scripts/membershipSelfTest.mjs`.
+Restart the website server to load its new `/membership.js` static route.
+
+### Integration status after product configuration
+
+`GET /api/product` returns the fixed billing terms and explicit disabled
+capability state. Checkout and trading authorization requests return HTTP 409.
+`src/web/product.ts` validates the public recipient and implements a pure
+payment-verification component: canonical mainnet USDC mint, six decimals,
+exact 20-USDC sender debit and receiver credit, signing payer, invoice
+reference, successful finality, and invoice time window. It does not query
+RPC, issue invoices, or activate entitlements. The input must be produced by
+trusted mainnet RPC, never supplied by the browser. Calendar-month extension
+clamps to month end, e.g. January 31 to February 28.
+
+Before enabling checkout, implement durable invoice and signature records,
+mainnet genesis verification, RPC finality lookup and polling, atomic replay
+prevention, wallet challenge authentication, wallet-bound entitlement checks,
+and renewal/cancellation/status recovery. The provided verification component
+is tested with synthetic observations, not a real payment. No invoice is
+currently issued and users should not manually pay this address for service.
+
+For unattended execution, integrate an on-chain vault/session-permission
+adapter that enforces allowed assets/programs, per-trade spend, cumulative
+spend, slippage, expiration and owner revocation. A plain SPL delegate is
+not sufficient to enforce that policy. No user's private key is collected,
+and the existing server-key execution engine is not a customer-wallet adapter.
+Worker-side daily loss monitoring additionally needs fresh portfolio marks,
+durable order reservations, reconciliation, and fail-closed handling of
+uncertain transactions. Revocation prevents future authorized transactions;
+already landed transactions cannot be undone. Define and paper-validate
+numerical limits for each tier before presenting them as active trading modes.
+The current local server has neither a deployed permission program nor a
+multi-user scheduler or production identity/storage integration.
+
+Run `npm run test-web`, `node scripts/membershipSelfTest.mjs`, and
+`node scripts/subscriptionSelfTest.mjs` after building.
+
+Run from the repository root:
+
+```powershell
+npm install
+# Add values from .env.web.example to your server-only .env, or set:
+$env:NOVI_WEB_PASSWORD = "your-long-unique-password"
+npm run web
+```
+
+Open http://127.0.0.1:3000. The public introduction and clearly labelled Demo
+work without credentials. Sign in to inspect your local paper session. For a
+compiled run use `npm run build` then `npm run web:start`. Validate with
+`npm run test-web` and `npm run test-mean`.
+
+## Connected capabilities
+
+The existing Node/TypeScript runtime is reused with built-in HTTP and vanilla
+browser components, without new dependencies. `forward.jsonl` supplies latest
+paper cash, positions, simulated fees, slippage, equity and events.
+`forward-hourly.json` supplies recorded hourly observations. Incomplete hours
+and missing hours break chart lines. Bybit public spot completed 5m/15m candles
+are fetched on demand, server-side, using the existing provider. The prices are
+native exchange SOL/ETH/BTC listings against USDT, not Solana wrapped tokens.
+Price charts show completed candle closes. Recorded indicators and reasons are
+displayed when available; no confidence scores are inferred.
+
+P&L uses the runner's equity minus initial capital and neutral net cash flows.
+Unrealized P&L uses current estimated liquidation proceeds minus remaining cost
+and entry fee, including modeled exit costs. Realized P&L is total P&L less
+unrealized P&L. Missing quote/cost data must remain unavailable. Valuations are
+at the journal timestamp; after 30 seconds they are labelled stale. Paper fees
+are assumptions, not an authenticated fee tier. Network costs and reserve are
+zero for this exchange paper model, not a measured Solana fee balance.
+
+Authenticated **Pause new trades** writes `web-pause.request`. The updated
+spot runner checks it each loop, cancels any pending simulated entry and skips
+new entry evaluations while continuing existing position management. It does
+not stop the runner, liquidate holdings or cancel external automations. Restart
+an older running process to load this change; do not launch a second session.
+The website reports a request rather than claiming the runner acknowledged it.
+To resume, intentionally remove this file in the selected paper session after
+reviewing its state. Requests are idempotent and audited in `web-audit.jsonl`.
+Frozen strategy settings remain read-only, consistent with the existing
+experiment hash/recovery rules. The allocation calculator validates 1–20% and
+previews an upper bound; it does not save settings. Use a new validated paper
+experiment for changed rules.
+
+## Missing integrations and live prerequisites
+
+No actual exchange account, wallet balances, live fills, trade approval API,
+automation adapter or restricted chat is connected. The repository's separate
+Jupiter/Solana signing code and ClawPump automation/chat scripts are not called
+by the website. ClawPump chat can cause real tool execution and is deliberately
+unavailable here. No live or autonomous mode selector exists. External
+automation status is unknown; disconnected is not an assertion that there are
+no triggers. This website creates no persistent monitoring jobs. Runner PID
+checks and fresh observation times inform status; browser refresh is display
+only. No leveraged/perpetual functionality is exposed.
+
+Before adding live trading: implement authenticated account fees, balances,
+orders and fills; restricted authorized commands; fresh quote approval with
+exact amounts, costs, slippage and minimum received; explicit autonomous limits;
+server-side validation, durable idempotency and uncertain-outcome reconciliation;
+venue protection and persistent scheduler/outage recovery. Retain supported
+server-side signing and never accept wallet private keys in the browser. Add
+an authenticated read-only automation adapter before exposing external status,
+and verify action schemas and cancellation results before enabling controls.
+Existing code alone does not establish these live safeguards.
+
+## Security and deployment boundary
+
+The server binds only to IPv4 loopback, validates Host and mutation Origin,
+uses a server-only password, rate-limited login, random expiring HttpOnly
+SameSite=Strict session cookies, and a restrictive CSP. It serves only three
+explicit static paths and never serializes environment or signing secrets.
+Sessions expire after eight hours and on restart; sign-out invalidates them.
+Demo has no trading endpoint and its simulated interactions stay in browser
+memory. No credentials are persisted in browser storage.
+
+This is a local tool, not a public production deployment. Remote hosting needs
+HTTPS/Secure cookies, managed identity, persistent audit storage and broader
+access/security review. No real transactions or public deployment were made.
+Layout includes mobile breakpoints, keyboard focus, dialog labels, live status
+messages, and reduced-motion support. Browser rendering QA depends on an
+available browser tool; build/API tests do not replace visual inspection.

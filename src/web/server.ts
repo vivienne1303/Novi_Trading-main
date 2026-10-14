@@ -1,0 +1,85 @@
+import 'dotenv/config';
+import { createServer } from 'node:http';
+import { readFileSync, existsSync, writeFileSync, appendFileSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { SpotPublic } from '../spotPullback/provider.js';
+import type { SpotState } from '../spotPullback/account.js';
+import type { Snapshot } from '../multiPerps/account.js';
+import { product } from './product.js';
+
+const root = resolve('web'), dir = resolve('paper-logs/spot', process.env.NOVI_WEB_SESSION || 'novi-spot-mean-v2');
+if (!/^[\w-]{1,60}$/.test(process.env.NOVI_WEB_SESSION || 'novi-spot-mean-v2')) throw Error('Invalid session');
+const sessions = new Map<string, number>();
+const attempts = new Map<string, number[]>();
+const digest = (s: string) => createHash('sha256').update(s).digest();
+const read = (name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
+export function dashboard() {
+  if (!existsSync(join(dir, 'forward.jsonl'))) throw Error('No spot journal. Run the paper experiment first.');
+  const lines = readFileSync(join(dir, 'forward.jsonl'), 'utf8').trim().split('\n');
+  const records: { state: { account: SpotState }; snapshot: Snapshot; events: Record<string, unknown>[] }[] = [];
+  let damaged = 0;
+  for (const line of lines) { if (!line.trim()) continue; try { records.push(JSON.parse(line)); } catch { damaged++; } }
+  const last = records.at(-1); if (!last?.snapshot || !last.state?.account) throw Error('No valid spot state');
+  const a = last.state.account, s = last.snapshot;
+  const rules = read('rules.json').rules;
+  const position = a.position;
+  const liquidation = position && a.books[position.symbol] ? position.quantity * a.books[position.symbol].bid * (1-rules.slippage)*(1-rules.fee-rules.extraRoundTripCost/2) - (position.exitFixedPaid ? 0 : rules.meanReversion?.fixedExitCost ?? 0) : null;
+  const unrealized = position ? liquidation === null ? null : liquidation - position.cost - position.entryFee : 0;
+  let running = false;
+  if (existsSync(join(dir,'forward.lock'))) { try { process.kill(Number(readFileSync(join(dir,'forward.lock'),'utf8')),0); running=true; } catch {} }
+  return { mode: 'paper', source: 'Local spot journal · Bybit spot · USDT', updatedAt: s.time, stale: Date.now()-s.time>30000 || s.stale, running, damaged,
+    account: a, snapshot: s, unrealized, realized: unrealized === null ? null : s.pnl-unrealized, rules,
+    paused: existsSync(join(dir,'web-pause.request')),
+    history: existsSync(join(dir,'forward-hourly.json')) ? read('forward-hourly.json').hours : [],
+    events: records.flatMap(r => r.events.map(e => ({ ...e, time:r.snapshot.time }))).slice(-100).reverse() };
+}
+const port = Number(process.env.NOVI_WEB_PORT || 3000);
+const server = createServer(async (req,res) => {
+  res.setHeader('Cache-Control','no-store'); res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  const send = (status:number, data:unknown) => { res.writeHead(status,{'Content-Type':'application/json'}); res.end(JSON.stringify(data)); };
+  const url = new URL(req.url || '/', 'http://localhost');
+  try {
+    if (!['localhost', '127.0.0.1'].includes((req.headers.host || '').split(':')[0])) return send(403,{error:'Invalid host'});
+    if (req.method !== 'GET' && req.headers.origin !== `http://${req.headers.host}`) return send(403,{error:'Invalid origin'});
+    if (url.pathname === '/api/product' && req.method === 'GET') return send(200, product);
+    if (['/api/subscription/checkout', '/api/trading/authorize'].includes(url.pathname) && req.method === 'POST') {
+      return send(409, { error: 'Unattended wallet execution is not configured. Checkout and trading authorization are unavailable.' });
+    }
+    if (url.pathname === '/api/login' && req.method === 'POST') {
+      const key = req.socket.remoteAddress || ''; const recent = (attempts.get(key)||[]).filter(t=>Date.now()-t<60000);
+      if (recent.length >= 5) return send(429,{error:'Try again in a minute'}); attempts.set(key,[...recent,Date.now()]);
+      let body=''; for await (const chunk of req) { body+=chunk; if (body.length>2048) return send(413,{error:'Too large'}); }
+      const pass=JSON.parse(body).password;
+      if (!process.env.NOVI_WEB_PASSWORD || typeof pass!=='string' || !timingSafeEqual(digest(pass),digest(process.env.NOVI_WEB_PASSWORD))) return send(401,{error:'Invalid password or server password not configured'});
+      const token=randomBytes(32).toString('hex'); sessions.set(token,Date.now()+8*3600000);
+      res.setHeader('Set-Cookie',`novi_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`); return send(200,{ok:true});
+    }
+    if (url.pathname.startsWith('/api/')) {
+      const token = /(?:^|; )novi_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1] || '';
+      if ((sessions.get(token)||0)<Date.now()) { sessions.delete(token); return send(401,{error:'Sign in to view your local journal'}); }
+      if (url.pathname==='/api/logout' && req.method==='POST') { sessions.delete(token);res.setHeader('Set-Cookie','novi_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true}); }
+      if (url.pathname==='/api/dashboard' && req.method==='GET') return send(200,dashboard());
+      if (url.pathname==='/api/pause' && req.method==='POST') {
+        if (!existsSync(dir)) return send(409,{error:'Paper session unavailable'});
+        writeFileSync(join(dir,'web-pause.request'),'Paused from authenticated dashboard');
+        appendFileSync(join(dir,'web-audit.jsonl'),JSON.stringify({time:Date.now(),event:'PAUSE_NEW_PAPER_ENTRIES'})+'\n');
+        return send(200,{ok:true,message:'Pause requested. Updated runner cancels pending entries on its next loop; existing positions still managed. External automations are unaffected.'});
+      }
+      if (url.pathname==='/api/markets' && req.method==='GET') {
+        const symbol=url.searchParams.get('symbol')||'SOLUSDT', frame=Number(url.searchParams.get('frame')||5);
+        if (!['SOLUSDT','ETHUSDT','BTCUSDT'].includes(symbol)||![5,15].includes(frame)) return send(400,{error:'Unsupported market or timeframe'});
+        const end=Math.floor(Date.now()/(frame*60000))*frame*60000;
+        const candles=await new SpotPublic().frameCandles(symbol,end-200*frame*60000,end,frame,1);
+        return send(200,{symbol,frame,candles,source:'Bybit public spot completed candles',updatedAt:Date.now()});
+      }
+      return send(404,{error:'Operation not connected; live execution disabled'});
+    }
+    if (req.method !== 'GET') return send(405,{error:'Method not allowed'});
+    const files:Record<string,string>={'/':'index.html','/app.js':'app.js','/membership.js':'membership.js','/style.css':'style.css'};
+    const file=files[url.pathname]; if (!file) return send(404,{error:'Not found'});
+    res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'});res.end(readFileSync(join(root,file)));
+  } catch { send(503,{error:'Data unavailable. Check local session files or public market connectivity.'}); }
+});
+server.listen(port,'127.0.0.1',()=>console.log(`Novi local dashboard: http://127.0.0.1:${port}`));

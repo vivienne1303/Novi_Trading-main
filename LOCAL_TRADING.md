@@ -38,11 +38,16 @@ The two accounts can hold opposite positions and both incur costs.
 
 The command without options now uses the experimental `frequent` profile:
 3/10 price-check averages, 15-second samples, trend entries, a 0.3% stop and
-0.6% target. It keeps $100 margin, 2x leverage, one position and a one-sample
+$1 net profit target per trade. It keeps $100 margin, 2x leverage, one position and a one-sample
 cooldown after exit. Ten observations warm up the averages; subsequent flat
 checks can enter an existing trend. More opportunities also mean more fee
 exposure; profitability has not been established. The original configuration
 remains available with `npm.cmd run paper-perps -- --mode classic --entry cross`.
+All `paper-perps` modes now replace their percentage take-profit with $1 net
+per trade, including entry/exit fees, slippage and accrued funding. Stops and
+liquidation remain active. The target triggers at the first observed quote
+meeting $1, so realized simulated profit may exceed $1. Restart the command
+to load this change; this simulator resets its account on restart.
 `npm.cmd run test-perps` runs automated checks, including a synthetic trend
 replay comparing completed trades; it does not start paper trading.
 

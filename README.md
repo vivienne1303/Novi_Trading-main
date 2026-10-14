@@ -1,3 +1,7 @@
+## Local Novi website
+
+Run `npm run web` and open http://127.0.0.1:3000. See [WEBSITE.md](WEBSITE.md) for authentication, paper data, demo mode, and integration limits.
+
 # Novi — Autonomous Solana Trading Agent (Paper Trading)
 
 For the current fee-aware **spot Bollinger/RSI mean-reversion** experiment

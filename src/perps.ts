@@ -53,8 +53,11 @@ export class PaperPerps {
     const exit = price * (1 + (p.side === "long" ? -this.slippage : this.slippage));
     return this.cash + Math.max(0, p.margin + this.pnl(exit) - p.funding - p.quantity * exit * this.fee);
   }
-  update(price: number, now: number, stop = 0.02, target = 0.04): string | null {
+  update(price: number, now: number, stop = 0.02, target = 0.04, netProfitTarget?: number): string | null {
     this.validPrice(price);
+    if (netProfitTarget !== undefined && (!Number.isFinite(netProfitTarget) || netProfitTarget <= 0)) {
+      throw new Error("Invalid net profit target");
+    }
     const p = this.position;
     if (!p) return null;
     if (!Number.isFinite(now) || now < p.updatedAt) throw new Error("Invalid clock");
@@ -68,7 +71,11 @@ export class PaperPerps {
       return "LIQUIDATED";
     }
     const move = (price / p.entry - 1) * (p.side === "long" ? 1 : -1);
-    if (move <= -stop || move >= target) {
+    // Cash before opening includes the margin and entry fee already deducted.
+    const tradeNet = this.liquidationEquity(price) -
+      (this.cash + p.margin + p.quantity * p.entry * this.fee);
+    const takeProfit = netProfitTarget === undefined ? move >= target : tradeNet >= netProfitTarget;
+    if (move <= -stop || takeProfit) {
       const reason = move <= -stop ? "STOP" : "TARGET";
       this.close(price);
       return reason;
