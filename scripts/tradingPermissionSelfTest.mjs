@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { reserveTrade, revokePermission, executeCustomerTrade } from '../dist/web/tradingPermission.js';
+const permission={owner:'owner',executor:'executor',revoked:false,expiresAt:1000,nonce:0,allowedMints:['USDC','SOL'],allowedProgram:'Jupiter',caps:{USDC:{perTrade:20n,total:30n,spent:0n}},maxSlippageBps:50};
+const intent={executor:'executor',nonce:0,inputMint:'USDC',outputMint:'SOL',inputAmount:20n,minimumOutput:995n,quotedOutput:1000n,program:'Jupiter',destinationOwner:'owner',quoteExpiresAt:500};
+const next=reserveTrade(permission,intent,100);assert.equal(next.caps.USDC.spent,20n);assert.equal(permission.caps.USDC.spent,0n);
+assert.throws(()=>reserveTrade(next,intent,100));
+assert.throws(()=>reserveTrade(next,{...intent,nonce:1},100),'Cumulative cap must reject a second spend');
+for(const change of [{executor:'attacker'},{destinationOwner:'attacker'},{program:'other'},{outputMint:'unknown'},{inputAmount:21n},{inputAmount:0n},{minimumOutput:994n},{quoteExpiresAt:99}])assert.throws(()=>reserveTrade(permission,{...intent,...change},100));
+assert.throws(()=>reserveTrade(permission,intent,1000));
+assert.throws(()=>reserveTrade(revokePermission(permission,'owner'),intent,100));
+assert.throws(()=>revokePermission(permission,'attacker'));
+assert.throws(executeCustomerTrade);
+console.log('PASS: policy prototype caps, replay protection, expiry, owner revocation, slippage and recipient/asset/program restrictions. No on-chain enforcement claimed.');

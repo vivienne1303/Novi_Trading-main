@@ -5,6 +5,12 @@
   "type": "module",
   "main": "dist/agent.js",
   "scripts": {
+    "check-solana-rpc": "node scripts/checkSolanaRpc.mjs",
+    "test-permissions": "npm run build && node scripts/tradingPermissionSelfTest.mjs",
+    "trend-fetch": "node scripts/trendResearch.mjs fetch",
+    "trend-backtest": "node scripts/hourlyTrend.mjs backtest",
+    "paper-trend": "node scripts/hourlyTrend.mjs paper",
+    "test-trend": "node scripts/hourlyTrendSelfTest.mjs",
     "build": "tsc -p .",
     "start": "node dist/agent.js",
     "dev": "tsx src/agent.ts",

@@ -77,9 +77,10 @@ const server = createServer(async (req,res) => {
       return send(404,{error:'Operation not connected; live execution disabled'});
     }
     if (req.method !== 'GET') return send(405,{error:'Method not allowed'});
-    const files:Record<string,string>={'/':'index.html','/app.js':'app.js','/membership.js':'membership.js','/style.css':'style.css'};
+    const files:Record<string,string>={'/':'index.html','/app.js':'app.js','/membership.js':'membership.js','/style.css':'style.css',
+      '/assets/novi-logo.png':'assets/novi-logo.png','/assets/novi-wave.png':'assets/novi-wave.png','/assets/novi-guard.png':'assets/novi-guard.png'};
     const file=files[url.pathname]; if (!file) return send(404,{error:'Not found'});
-    res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'});res.end(readFileSync(join(root,file)));
+    res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'});res.end(readFileSync(join(root,file)));
   } catch { send(503,{error:'Data unavailable. Check local session files or public market connectivity.'}); }
 });
 server.listen(port,'127.0.0.1',()=>console.log(`Novi local dashboard: http://127.0.0.1:${port}`));

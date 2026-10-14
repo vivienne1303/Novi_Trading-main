@@ -1,5 +1,9 @@
 # Novi live website setup
 
+Detailed RPC setup: [SOLANA_RPC_SETUP.md](SOLANA_RPC_SETUP.md).
+The revocable-permission reference policy is in `src/web/tradingPermission.ts`;
+it is unit-tested but is not a deployed Solana vault or customer execution adapter.
+
 Live public URL: https://novi-trading-web.officiallyrichard.chatgpt.site
 
 Published through the Sites plugin, version 1, October 14, 2026.
