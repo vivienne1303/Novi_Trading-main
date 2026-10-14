@@ -4,7 +4,11 @@ Detailed RPC setup: [SOLANA_RPC_SETUP.md](SOLANA_RPC_SETUP.md).
 The revocable-permission reference policy is in `src/web/tradingPermission.ts`;
 it is unit-tested but is not a deployed Solana vault or customer execution adapter.
 
-Live public URL: https://novi-trading-web.officiallyrichard.chatgpt.site
+Live public URL: https://novi.quest
+
+Custom domain and HTTPS are active. The generated chatgpt.site address remains
+an alternate hosted address. Customer service launch dependencies and the
+vault integration sequence are documented in [CUSTOMER_SERVICE_LAUNCH.md](CUSTOMER_SERVICE_LAUNCH.md).
 
 Published through the Sites plugin, version 1, October 14, 2026.
 The public URL works without running your laptop. Anyone with the URL can

@@ -10,4 +10,7 @@ assert.throws(()=>reserveTrade(permission,intent,1000));
 assert.throws(()=>reserveTrade(revokePermission(permission,'owner'),intent,100));
 assert.throws(()=>revokePermission(permission,'attacker'));
 assert.throws(executeCustomerTrade);
+for (const change of [{expiresAt:NaN},{expiresAt:Infinity},{expiresAt:1.5},{revoked:undefined},{nonce:NaN},{allowedMints:['USDC','USDC']},{caps:{USDC:{perTrade:20n,total:10n,spent:0n}}},{caps:{USDC:{perTrade:20n,total:30n,spent:31n}}}]) assert.throws(()=>reserveTrade({...permission,...change},intent,100));
+for (const change of [{quoteExpiresAt:NaN},{quoteExpiresAt:Infinity},{quoteExpiresAt:1.5},{inputAmount:20},{minimumOutput:'995'},{quotedOutput:1000}]) assert.throws(()=>reserveTrade(permission,{...intent,...change},100));
+assert.throws(()=>reserveTrade(permission,intent,NaN));
 console.log('PASS: policy prototype caps, replay protection, expiry, owner revocation, slippage and recipient/asset/program restrictions. No on-chain enforcement claimed.');
