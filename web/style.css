@@ -30,3 +30,5 @@ input,select{background:#0e0a11}.landing{max-width:1200px}
 .payment-address{overflow-wrap:anywhere}
 .brand-logo{object-fit:contain;filter:drop-shadow(0 0 8px #ff78bb33);flex-shrink:0}.hero-mascot{width:76%;height:86%;object-fit:contain;position:relative;z-index:1;filter:drop-shadow(0 10px 25px #ff459a35)}.orbit .neural-node{font-size:9px;padding:5px 8px}.welcome-mascot{float:right;object-fit:contain;margin:-10px 0 12px 20px;filter:drop-shadow(0 8px 16px #ff459a25)}.feature-mascot{float:right;object-fit:contain;margin:-8px -8px 8px 12px}.membership{display:flow-root}.risk-options{clear:both}@media(max-width:720px){.welcome-mascot{width:95px;height:120px;margin-left:10px}.brand-logo{width:42px;height:42px}}
 .brand-home{padding:0;border:0;background:transparent;color:var(--text);text-align:left}.brand-home:hover{background:transparent;color:var(--teal)}
+
+.brand-wordmark{display:block;width:140px;height:auto;object-fit:contain;flex-shrink:0}.landing header{gap:16px;flex-wrap:wrap}@media(max-width:720px){.brand-wordmark{width:110px}}

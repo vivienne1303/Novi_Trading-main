@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Novi vault controls</title><link rel="stylesheet" href="/style.css"></head>
+<body><main class="main"><a href="/">Back to Novi</a><h1>Your trading vault</h1>
+<p>Keep Phantom as the owner. Give Novi a separate, revocable session for SOL/USDC spot swaps.</p>
+<div class="notice" id="mode">Loading execution status…</div>
+<section class="card"><h2>Connect and inspect</h2><p>These local controls use a Swig smart wallet. Only funds you separately deposit into its token accounts can be traded. Connecting Phantom never deposits funds or starts trading.</p>
+<div class="actions"><button id="connect">Connect Phantom</button><button id="disconnect">Disconnect</button></div><p id="address">Not connected</p>
+<form id="login"><label>Local dashboard password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in to local controls</button></form></section>
+<section class="card spaced"><h2>Prepare an owner action</h2><p>Create an empty vault, add an inactive limited role, then activate that role in a separate approval. No automatic deposits are offered here.</p>
+<form id="prepare"><div class="settings">
+<label>Action<select name="action"><option value="create">Create empty vault</option><option value="authorize">Add inactive limited role</option><option value="activate">Activate session for executor</option><option value="revoke">Revoke session role</option><option value="withdraw">Withdraw to Phantom owner</option></select></label>
+<label>Swig config address<input name="vault" autocomplete="off"></label>
+<label>Role ID (activation / revocation)<input name="roleId" type="number" min="1" step="1"></label>
+<label>Spending tier<select name="tier"><option value="low">Low: 100 USDC / 1 WSOL aggregate</option><option value="medium">Medium: 250 USDC / 2.5 WSOL aggregate</option><option value="high">High: 500 USDC / 5 WSOL aggregate</option></select></label>
+<label>Withdrawal asset<select name="mint"><option value="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">Native USDC</option><option value="So11111111111111111111111111111111111111112">Wrapped SOL</option></select></label>
+<label>Withdrawal in atomic units (USDC: 10⁶; WSOL: 10⁹)<input name="amount" inputmode="numeric" pattern="[1-9][0-9]*"></label>
+</div><button>Preview unsigned transaction</button></form>
+<p id="summary"></p><button id="approve" disabled>Approve owner action in Phantom</button>
+<p>Session expiry is measured in slots, up to 1,000,000 slots. Calendar expiry and gross turnover limits are also checked by Novi. Per-order caps, output destination and price checks are software controls. A compromised executor may misuse its remaining on-chain allowance. Only allocate funds you intend to expose to this role.</p>
+<p>Revocation needs an owner-signed transaction and takes effect when processed on chain. Pause the runner first; an already submitted swap may still land. Owner withdrawals remain available after revocation or session expiry. Use Swig’s tools for native SOL withdrawal or account closure.</p></section>
+<section class="card spaced"><h2>Inspect an existing vault</h2><button id="inspect">Read roles and balances</button><pre id="inspection"></pre></section>
+<p id="status" role="status" aria-live="polite"></p><script type="module" src="/vault-client.js"></script></main></body></html>

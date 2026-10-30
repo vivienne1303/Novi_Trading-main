@@ -1,17 +1,20 @@
 {
   "name": "novi-trading-agent",
   "version": "0.1.0",
-  "description": "Novi \u2014 an autonomous, rule-based paper-trading agent for Solana tokens.",
+  "description": "Novi — an autonomous, rule-based paper-trading agent for Solana tokens.",
   "type": "module",
   "main": "dist/agent.js",
   "scripts": {
     "check-solana-rpc": "node scripts/checkSolanaRpc.mjs",
     "test-permissions": "npm run build && node scripts/tradingPermissionSelfTest.mjs",
+    "test-customer-trading": "npm run build && node scripts/customerTradingSelfTest.mjs",
+    "test-vault": "npm run build && node scripts/swigVaultSelfTest.mjs && node scripts/vaultUiSelfTest.mjs",
+    "vault-runner": "npm run build && node dist/vaultRunner.js",
     "trend-fetch": "node scripts/trendResearch.mjs fetch",
     "trend-backtest": "node scripts/hourlyTrend.mjs backtest",
     "paper-trend": "node scripts/hourlyTrend.mjs paper",
     "test-trend": "node scripts/hourlyTrendSelfTest.mjs",
-    "build": "tsc -p .",
+    "build": "tsc -p . && node scripts/buildVaultUi.mjs",
     "start": "node dist/agent.js",
     "dev": "tsx src/agent.ts",
     "paper": "tsx scripts/paperTrader.ts",
@@ -34,20 +37,24 @@
     "selftest": "tsx scripts/selfTest.ts && tsx scripts/weekSelfTest.ts",
     "regime-check": "tsx scripts/regimeCheck.ts",
     "week": "tsx scripts/weekPlan.ts",
-    "web": "tsx src/web/server.ts",
+    "web": "npm run build && node dist/web/server.js",
     "web:start": "node dist/web/server.js",
     "test-web": "npm run build && node scripts/webSelfTest.mjs"
   },
   "dependencies": {
-    "node-fetch": "^3.3.2",
-    "dotenv": "^16.4.5",
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "@solana/spl-token": "0.4.14",
     "@solana/web3.js": "^1.95.2",
+    "@swig-wallet/classic": "2.2.0",
     "bs58": "^6.0.0",
-    "@modelcontextprotocol/sdk": "^1.0.4"
+    "buffer": "6.0.3",
+    "dotenv": "^16.4.5",
+    "node-fetch": "^3.3.2"
   },
   "devDependencies": {
-    "typescript": "^5.5.4",
+    "@types/node": "^20.14.2",
+    "esbuild": "0.28.2",
     "tsx": "^4.16.5",
-    "@types/node": "^20.14.2"
+    "typescript": "^5.5.4"
   }
 }

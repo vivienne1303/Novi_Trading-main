@@ -7,6 +7,8 @@ import { SpotPublic } from '../spotPullback/provider.js';
 import type { SpotState } from '../spotPullback/account.js';
 import type { Snapshot } from '../multiPerps/account.js';
 import { product } from './product.js';
+import { Connection, PublicKey } from '@solana/web3.js';
+import { assertMainnet, loadOwnedVault, prepareOwnerAction, USDC, WSOL, vaultAta, type VaultActionRequest } from './swigVault.js';
 
 const root = resolve('web'), dir = resolve('paper-logs/spot', process.env.NOVI_WEB_SESSION || 'novi-spot-mean-v2');
 if (!/^[\w-]{1,60}$/.test(process.env.NOVI_WEB_SESSION || 'novi-spot-mean-v2')) throw Error('Invalid session');
@@ -44,6 +46,11 @@ const server = createServer(async (req,res) => {
     if (!['localhost', '127.0.0.1'].includes((req.headers.host || '').split(':')[0])) return send(403,{error:'Invalid host'});
     if (req.method !== 'GET' && req.headers.origin !== `http://${req.headers.host}`) return send(403,{error:'Invalid origin'});
     if (url.pathname === '/api/product' && req.method === 'GET') return send(200, product);
+    if (url.pathname === '/api/vault/config' && req.method === 'GET') return send(200, {
+      provider: 'swig', ownerActionsEnabled: process.env.NOVI_VAULT_OWNER_ACTIONS === 'true',
+      executor: process.env.NOVI_VAULT_EXECUTOR_PUBLIC_KEY || null,
+      runnerStartedByWebsite: false,
+    });
     if (['/api/subscription/checkout', '/api/trading/authorize'].includes(url.pathname) && req.method === 'POST') {
       return send(409, { error: 'Unattended wallet execution is not configured. Checkout and trading authorization are unavailable.' });
     }
@@ -61,6 +68,30 @@ const server = createServer(async (req,res) => {
       if ((sessions.get(token)||0)<Date.now()) { sessions.delete(token); return send(401,{error:'Sign in to view your local journal'}); }
       if (url.pathname==='/api/logout' && req.method==='POST') { sessions.delete(token);res.setHeader('Set-Cookie','novi_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true}); }
       if (url.pathname==='/api/dashboard' && req.method==='GET') return send(200,dashboard());
+      if (['/api/vault/prepare', '/api/vault/inspect'].includes(url.pathname) && req.method === 'POST') {
+        if (!process.env.NOVI_VAULT_RPC_URL) return send(409, { error: 'Configure NOVI_VAULT_RPC_URL before preparing vault actions. No wallet action was performed.' });
+        let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 4096) return send(413, { error: 'Too large' }); }
+        const request = JSON.parse(body) as VaultActionRequest;
+        const connection = new Connection(process.env.NOVI_VAULT_RPC_URL, 'confirmed');
+        if (url.pathname === '/api/vault/prepare') {
+          const executor = process.env.NOVI_VAULT_EXECUTOR_PUBLIC_KEY;
+          return send(200, await prepareOwnerAction(connection, request, executor ? new PublicKey(executor) : undefined));
+        }
+        await assertMainnet(connection);
+        const { swig, wallet } = await loadOwnedVault(connection, new PublicKey(request.vault!), new PublicKey(request.owner));
+        const balance = async (mint: PublicKey) => {
+          const address = vaultAta(mint, wallet);
+          if (!await connection.getAccountInfo(address, 'confirmed')) return { address: address.toBase58(), amount: '0', initialized: false };
+          const result = await connection.getTokenAccountBalance(address, 'confirmed');
+          return { address: address.toBase58(), amount: result.value.amount, initialized: true };
+        };
+        const [usdc, wsol] = await Promise.all([balance(USDC), balance(WSOL)]);
+        return send(200, { vault: request.vault, wallet: wallet.toBase58(), usdc, wsol,
+          roles: swig.roles.map(role => ({ id: role.id, root: role.actions.isRoot(), session: role.isSessionBased(),
+            ...(role.isSessionBased() ? { executor: role.authority.sessionKey.toBase58(), expiresAtSlot: role.authority.expirySlot.toString() } : {}),
+            usdcAllowance: role.actions.tokenSpendLimit(USDC)?.toString() ?? 'unlimited',
+            wsolAllowance: role.actions.tokenSpendLimit(WSOL)?.toString() ?? 'unlimited' })) });
+      }
       if (url.pathname==='/api/pause' && req.method==='POST') {
         if (!existsSync(dir)) return send(409,{error:'Paper session unavailable'});
         writeFileSync(join(dir,'web-pause.request'),'Paused from authenticated dashboard');
@@ -77,7 +108,8 @@ const server = createServer(async (req,res) => {
       return send(404,{error:'Operation not connected; live execution disabled'});
     }
     if (req.method !== 'GET') return send(405,{error:'Method not allowed'});
-    const files:Record<string,string>={'/':'index.html','/app.js':'app.js','/membership.js':'membership.js','/trading-plan.js':'trading-plan.js','/style.css':'style.css',
+    if (url.pathname === '/vault-client.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(readFileSync(new URL('../../dist/web/vault-client.js', import.meta.url))); }
+    const files:Record<string,string>={'/':'index.html','/vault':'vault.html','/app.js':'app.js','/membership.js':'membership.js','/trading-plan.js':'trading-plan.js','/style.css':'style.css',
       '/assets/novi-logo.png':'assets/novi-logo.png','/assets/novi-wave.png':'assets/novi-wave.png','/assets/novi-guard.png':'assets/novi-guard.png'};
     const file=files[url.pathname]; if (!file) return send(404,{error:'Not found'});
     res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'});res.end(readFileSync(join(root,file)));

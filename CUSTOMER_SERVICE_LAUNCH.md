@@ -5,11 +5,22 @@ The deployed Site is public and static. Wallet connection shares an address;
 it is neither wallet authentication nor permission to trade.
 
 The selected product is unattended Solana spot trading with revocable limits.
-No vault/permission provider has been selected or deployed. This is the first
-external dependency to resolve. Checkout must remain disabled until service
-delivery is available. Existing paper results do not validate a live strategy.
+Swig has been selected for an initial local owner-controlled integration.
+See `NOVI_VAULT_SETUP.md` for the implemented unsigned Phantom owner actions,
+Jupiter execution path, preview runner and their enforcement limitations.
+Owner vault controls are now published at https://novi.quest/vault.html as Site
+version 13 (October 30, 2026). The unattended runner has not been deployed or
+activated; it awaits the owner's public vault details, approved limits/rules
+and dedicated executor setup. Checkout must remain disabled until
+service delivery is available. Existing paper results do not validate a live strategy.
 
 ## Integration boundary
+
+The local Swig runner is an explicit-price-rule pilot, separate from the public
+service and the proposed strategy below. It uses slot-based session expiry and
+software per-order/price checks; it does not implement every proposed on-chain
+constraint or portfolio/strategy control. The hosted static Site now provides
+browser-based owner actions through Phantom; no server executor is included.
 
 ## Proposed pilot configuration
 
@@ -49,6 +60,26 @@ SOL sell caps independently. The vault must enforce token-denominated caps;
 portfolio loss/allocation calculations require a verified price source.
 
 ### Vault adapter status
+
+`src/web/customerTrading.ts` now provides an operator-side execution controller.
+It defaults to disabled and paused, requires an explicitly supplied mainnet
+vault adapter, reads chain permissions before and after simulation, and records
+an order durably before submission. Orders are never automatically resubmitted.
+Unsettled orders block further execution; submission errors pause the controller.
+Finality reconciliation is available for recorded signatures. An unknown outcome
+without a signature requires manual inspection of chain history and vault nonce.
+Process restart returns the controller to paused. A crash can leave an execution
+lock: reconcile chain state before manually removing it. Use one durable directory
+and one operator process; this file journal is not a distributed database.
+
+Run `npm run test-customer-trading` for network-free mock-adapter checks.
+This controller is not wired to public HTTP routes, Phantom, or a strategy runner.
+It does not make the deployed Site capable of trading yet. Phantom-assisted
+signing requires individual transaction approval. The separate Swig integration
+in `src/web/swigVault.ts` and `src/web/swigTrading.ts` now implements owner-signed
+session lifecycle builders and a disabled-by-default execution path, without
+claiming to satisfy this stronger prototype interface. No live enablement or
+wallet funding was performed.
 
 `src/web/tradingPermission.ts` declares `CustomerVaultAdapter` for chain reads,
 simulation, execution, finality reconciliation and owner-signed revocation.
