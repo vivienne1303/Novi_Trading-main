@@ -7,6 +7,7 @@ import { SpotPublic } from '../spotPullback/provider.js';
 import type { SpotState } from '../spotPullback/account.js';
 import type { Snapshot } from '../multiPerps/account.js';
 import { product } from './product.js';
+import { paperSession } from './paperSessions.js';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { assertMainnet, loadOwnedVault, prepareOwnerAction, USDC, WSOL, vaultAta, type VaultActionRequest } from './swigVault.js';
 
@@ -15,6 +16,13 @@ if (!/^[\w-]{1,60}$/.test(process.env.NOVI_WEB_SESSION || 'novi-spot-mean-v2')) 
 const sessions = new Map<string, number>();
 const attempts = new Map<string, number[]>();
 const digest = (s: string) => createHash('sha256').update(s).digest();
+const renderPreview = process.env.RENDER === 'true';
+const previewHost = process.env.RENDER_EXTERNAL_HOSTNAME;
+const previewPassword = process.env.NOVI_WEB_PASSWORD;
+if (renderPreview && (!previewHost || !/^[a-z0-9-]+\.onrender\.com$/.test(previewHost) || !previewPassword?.trim())) {
+  throw Error('Render preview requires RENDER_EXTERNAL_HOSTNAME and NOVI_WEB_PASSWORD.');
+}
+const previewCredentials = renderPreview ? digest(`novi:${previewPassword}`) : null;
 const read = (name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
 export function dashboard() {
   if (!existsSync(join(dir, 'forward.jsonl'))) throw Error('No spot journal. Run the paper experiment first.');
@@ -36,15 +44,46 @@ export function dashboard() {
     history: existsSync(join(dir,'forward-hourly.json')) ? read('forward-hourly.json').hours : [],
     events: records.flatMap(r => r.events.map(e => ({ ...e, time:r.snapshot.time }))).slice(-100).reverse() };
 }
-const port = Number(process.env.NOVI_WEB_PORT || 3000);
+const port = Number(renderPreview ? process.env.PORT : process.env.NOVI_WEB_PORT || 3000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid web service port.');
+const bindAddress = renderPreview ? '0.0.0.0' : '127.0.0.1';
+const previewFiles: ReadonlyMap<string, string> = new Map([
+  ['/', 'paper.html'], ['/paper', 'paper.html'], ['/paper.js', 'paper.js'],
+  ['/style.css', 'style.css'], ['/assets/novi-logo.png', 'assets/novi-logo.png'],
+]);
 const server = createServer(async (req,res) => {
   res.setHeader('Cache-Control','no-store'); res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   const send = (status:number, data:unknown) => { res.writeHead(status,{'Content-Type':'application/json'}); res.end(JSON.stringify(data)); };
   const url = new URL(req.url || '/', 'http://localhost');
   try {
-    if (!['localhost', '127.0.0.1'].includes((req.headers.host || '').split(':')[0])) return send(403,{error:'Invalid host'});
-    if (req.method !== 'GET' && req.headers.origin !== `http://${req.headers.host}`) return send(403,{error:'Invalid origin'});
+    const host = req.headers.host || '';
+    if (renderPreview ? host !== previewHost : !['localhost', '127.0.0.1'].includes(host.split(':')[0])) {
+      return send(403,{error:'Invalid host'});
+    }
+    if (previewCredentials) {
+      const encoded = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(req.headers.authorization || '')?.[1];
+      if (!encoded || !timingSafeEqual(digest(Buffer.from(encoded, 'base64').toString('utf8')), previewCredentials)) {
+        res.setHeader('WWW-Authenticate', 'Basic realm="Novi paper preview", charset="UTF-8"');
+        return send(401, {error:'Preview password required'});
+      }
+    }
+    const origin = renderPreview ? `https://${previewHost}` : `http://${host}`;
+    if (req.method !== 'GET' && req.headers.origin !== origin) return send(403,{error:'Invalid origin'});
+    if (url.pathname.startsWith('/api/paper/')) {
+      const result = paperSession(req.method, req.headers.cookie || '', url.pathname.slice('/api/paper/'.length));
+      if (result.setCookie) res.setHeader('Set-Cookie', renderPreview ? `${result.setCookie}; Secure` : result.setCookie);
+      return send(result.status, result.data);
+    }
+    if (renderPreview) {
+      const file = previewFiles.get(url.pathname);
+      if (!file || req.method !== 'GET') return send(404, {error:'Not available in the paper preview'});
+      const body = readFileSync(join(root, file));
+      const contentType = file.endsWith('.js') ? 'text/javascript' :
+        file.endsWith('.css') ? 'text/css' : file.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8';
+      res.writeHead(200, { 'Content-Type': contentType });
+      return res.end(body);
+    }
     if (url.pathname === '/api/product' && req.method === 'GET') return send(200, product);
     if (url.pathname === '/api/vault/config' && req.method === 'GET') return send(200, {
       provider: 'swig', ownerActionsEnabled: process.env.NOVI_VAULT_OWNER_ACTIONS === 'true',
@@ -109,10 +148,10 @@ const server = createServer(async (req,res) => {
     }
     if (req.method !== 'GET') return send(405,{error:'Method not allowed'});
     if (url.pathname === '/vault-client.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(readFileSync(new URL('../../dist/web/vault-client.js', import.meta.url))); }
-    const files:Record<string,string>={'/':'index.html','/vault':'vault.html','/app.js':'app.js','/membership.js':'membership.js','/trading-plan.js':'trading-plan.js','/style.css':'style.css',
+    const files:Record<string,string>={'/':'index.html','/vault':'vault.html','/paper':'paper.html','/paper.js':'paper.js','/app.js':'app.js','/membership.js':'membership.js','/trading-plan.js':'trading-plan.js','/style.css':'style.css',
       '/assets/novi-logo.png':'assets/novi-logo.png','/assets/novi-wave.png':'assets/novi-wave.png','/assets/novi-guard.png':'assets/novi-guard.png'};
     const file=files[url.pathname]; if (!file) return send(404,{error:'Not found'});
     res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'});res.end(readFileSync(join(root,file)));
   } catch { send(503,{error:'Data unavailable. Check local session files or public market connectivity.'}); }
 });
-server.listen(port,'127.0.0.1',()=>console.log(`Novi local dashboard: http://127.0.0.1:${port}`));
+server.listen(port, bindAddress, () => console.log(`Novi ${renderPreview ? 'paper preview' : 'local dashboard'} listening on ${bindAddress}:${port}`));

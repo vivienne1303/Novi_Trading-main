@@ -84,6 +84,31 @@ work without credentials. Sign in to inspect your local paper session. For a
 compiled run use `npm run build` then `npm run web:start`. Validate with
 `npm run test-web` and `npm run test-mean`.
 
+## Render paper preview
+
+Create a separate **Free Web Service** in Render with the **Node** runtime.
+Use the repository root and a branch containing the preview changes. Keep the
+existing Novi Sites deployment and domain pointed at production.
+
+| Render setting | Value |
+| --- | --- |
+| Build Command | `npm ci --include=dev && npm run build` |
+| Start Command | `node dist/web/server.js` |
+| Health Check Path | Leave blank to use TCP |
+
+Set `NOVI_WEB_PASSWORD` in the Render dashboard to a long, randomly generated
+password. Use `novi` as the username in the browser prompt. Render supplies
+`RENDER`, `RENDER_EXTERNAL_HOSTNAME` and `PORT` automatically. Optionally set
+`NODE_VERSION` to `22.22.2` to match the locally tested runtime. Store the preview
+password in Render only. The preview needs no wallet, RPC, exchange, or Jupiter
+credentials.
+
+Open the Render-generated HTTPS URL. It serves the SOL paper dashboard at
+`/` and `/paper`. Its authenticated routes are limited to the paper
+dashboard, its assets, and the paper session API. The runner starts with
+1,000 simulated USDC per session, and sessions reset after a service restart.
+Free-tier cold starts can delay the first request.
+
 ## Connected capabilities
 
 The existing Node/TypeScript runtime is reused with built-in HTTP and vanilla

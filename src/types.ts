@@ -2,6 +2,7 @@ export interface PricePoint {
   mint: string;
   price: number;
   timestamp: number;
+  source?: "Jupiter" | "Binance SOL/USDT";
 }
 
 export type Signal = "BUY" | "SELL" | "HOLD";

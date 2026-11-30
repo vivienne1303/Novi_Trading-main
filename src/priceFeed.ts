@@ -57,7 +57,7 @@ export async function fetchPrices(mints: string[]): Promise<PricePoint[]> {
   for (const mint of mints) {
     const entry = body[mint];
     if (entry && typeof entry.usdPrice === "number" && Number.isFinite(entry.usdPrice) && entry.usdPrice > 0) {
-      points.push({ mint, price: entry.usdPrice, timestamp: now });
+      points.push({ mint, price: entry.usdPrice, timestamp: now, source: "Jupiter" });
     }
   }
 
@@ -71,7 +71,7 @@ export async function fetchPrices(mints: string[]): Promise<PricePoint[]> {
     const price = Number(quote?.price);
     if (!Number.isFinite(price) || price <= 0) throw new Error("Invalid Binance SOL quote; skipping tick");
     logger.warn("Jupiter unavailable for SOL; using Binance SOLUSDT paper-price proxy (USDT approximated as USD).");
-    points.push({ mint: SOL_MINT, price, timestamp: Date.now() });
+    points.push({ mint: SOL_MINT, price, timestamp: Date.now(), source: "Binance SOL/USDT" });
   }
   if (points.length === 0) {
     throw new Error(`No valid fresh prices; skipping tick. ${lastError instanceof Error ? lastError.message : "Provider returned no usable quotes."}`);

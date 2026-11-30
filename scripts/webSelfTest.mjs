@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const temp=mkdtempSync(resolve('.novi-web-test-'));
 const dir=join(temp,'paper-logs/spot/novi-spot-mean-v2');mkdirSync(dir,{recursive:true});
 mkdirSync(join(temp,'web'));
-for (const file of ['index.html','app.js','style.css','vault.html']) writeFileSync(join(temp,'web',file),readFileSync(resolve('web',file)));
+for (const file of ['index.html','app.js','style.css','vault.html','paper.html','paper.js']) writeFileSync(join(temp,'web',file),readFileSync(resolve('web',file)));
 const account={cash:1000,position:null,pending:null,exitPending:null,books:{},stage:'SCAN'};
 writeFileSync(join(dir,'forward.jsonl'),JSON.stringify({state:{account},snapshot:{time:Date.now(),equity:1000,pnl:0,fees:0},events:[]})+'\n');
 writeFileSync(join(dir,'rules.json'),JSON.stringify({rules:{fee:.001,slippage:.0002}}));
@@ -15,6 +15,32 @@ const child=spawn(process.execPath,[resolve('dist/web/server.js')],{cwd:temp,env
 try{
   await new Promise((ok,bad)=>{const timeout=setTimeout(()=>bad(Error('Startup timed out')),10000);child.stdout.once('data',()=>{clearTimeout(timeout);ok();});child.once('exit',code=>{clearTimeout(timeout);bad(Error('Server exited '+code));});});
   assert.equal((await fetch(base)).status,200);
+  assert.match(await (await fetch(base+'/paper')).text(), /Live prices · Simulated trades/);
+  assert.equal((await fetch(base+'/paper.js')).status,200);
+  const paper = (operation, cookie = '') => fetch(base+'/api/paper/'+operation, {
+    method: operation === 'state' ? 'GET' : 'POST', headers: { Origin: base, Cookie: cookie },
+  });
+  assert.deepEqual(await (await paper('state')).json(), {status:'idle'});
+  assert.equal((await fetch(base+'/api/paper/start',{method:'POST'})).status,403);
+  const first = await paper('start');
+  const firstCookie = first.headers.get('set-cookie').split(';')[0];
+  assert.equal((await first.json()).cash,1000);
+  const second = await paper('start');
+  const secondCookie = second.headers.get('set-cookie').split(';')[0];
+  assert.notEqual(firstCookie,secondCookie);
+  assert.equal((await second.json()).cash,1000);
+  assert.equal((await paper('start',firstCookie)).headers.get('set-cookie'),null);
+  for (const cookie of [firstCookie, secondCookie]) {
+    await paper('stop',cookie);
+    let status;
+    for (let attempt=0;attempt<50;attempt++) {
+      status = (await (await paper('state',cookie)).json()).status;
+      if (status === 'stopped') break;
+      await new Promise(resolve => setTimeout(resolve,50));
+    }
+    assert.equal(status,'stopped');
+    if (cookie === firstCookie) assert.equal((await (await paper('state',secondCookie)).json()).status,'running');
+  }
   assert.equal((await fetch(base+'/vault')).status,200);
   assert.equal((await fetch(base+'/vault-client.js')).status,200);
   const vaultConfig=await (await fetch(base+'/api/vault/config')).json();

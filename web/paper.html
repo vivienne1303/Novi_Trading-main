@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SOL paper trading · Novi</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/paper.js"></script>
+</head>
+<body>
+  <main class="main">
+    <a id="home" href="/">← Novi home</a>
+    <div class="intro">
+      <div>
+        <h1>SOL paper trading</h1>
+        <p class="pill">Live prices · Simulated trades</p>
+      </div>
+      <div class="actions">
+        <button id="start" class="primary" disabled>Start paper trading</button>
+        <button id="stop" disabled>Stop paper trading</button>
+      </div>
+    </div>
+    <p id="status" role="status">Loading paper session…</p>
+    <div class="grid">
+      <section class="card">
+        <h2>Latest SOL quote</h2>
+        <p class="value" id="quote">—</p>
+        <p id="quote-details" class="muted">Waiting for a quote.</p>
+      </section>
+      <section class="card">
+        <h2>Simulated balance</h2>
+        <p class="value" id="equity">—</p>
+        <p id="cash" class="muted"></p>
+      </section>
+    </div>
+    <div class="grid">
+      <section class="card">
+        <h2>Strategy decisions</h2>
+        <div id="decisions">No decisions yet.</div>
+      </section>
+      <section class="card">
+        <h2>Simulated fills</h2>
+        <div id="fills">No simulated fills yet.</div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

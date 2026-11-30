@@ -19,8 +19,17 @@ import { executeLiveBuy, executeLiveSell } from "./executionEngine.js";
 import { getClawpumpPrice, executeSwap as clawpumpExecuteSwap } from "./clawpumpClient.js";
 import { checkBalanceDrift } from "./balanceCheck.js";
 import { getMintDecimals } from "./tokenDecimals.js";
+import type { PaperDecision, PaperEvent } from "./paperEvents.js";
 
 const config = loadConfig();
+const logPaperDecisions = !config.liveTrading && process.env.PAPER_LOG_DECISIONS === "true";
+function publishPaper(event: PaperEvent): void {
+  if (logPaperDecisions && process.connected) process.send?.(event, () => {});
+}
+
+function publishDecision(action: PaperDecision["action"], reason: string, time: number): void {
+  publishPaper({ type: "decision", decision: { action, reason, time } });
+}
 let paperBuyPending = !config.liveTrading && process.env.PAPER_BUY_NOW === "true";
 const portfolio = new PaperPortfolio(config.startingBalanceUsdc);
 const riskState = newRiskState(config.startingBalanceUsdc);
@@ -104,7 +113,13 @@ async function tick(): Promise<void> {
   try {
     prices = await fetchPrices(config.watchlistMints);
   } catch (err) {
-    logger.error(`Price fetch failed: ${(err as Error).message}`);
+    const reason = (err as Error).message;
+    if (logPaperDecisions) {
+      logger.warn(`SKIP SOL: No fresh quote received. ${reason}`);
+      publishDecision("SKIP", "No fresh SOL quote received from the price providers.", Date.now());
+    } else {
+      logger.error(`Price fetch failed: ${reason}`);
+    }
     return;
   }
 
@@ -127,8 +142,10 @@ async function tick(): Promise<void> {
   rollDailyStateIfNeeded(riskState, portfolio.totalEquity(priceMap), now);
   updateDrawdownKillSwitch(riskState, config, portfolio.totalEquity(priceMap));
 
-  for (const { mint, price } of prices) {
+  for (const quote of prices) {
+    const { mint, price, timestamp } = quote;
     if (!Number.isFinite(price) || price <= 0) continue;
+    publishPaper({ type: "quote", quote });
     const history = priceHistory.get(mint) ?? [];
     history.push(price);
     if (history.length > MAX_HISTORY) history.shift();
@@ -149,6 +166,8 @@ async function tick(): Promise<void> {
       }
       const closed = portfolio.closePosition(mint, price, exitTrigger, now, config.dexSwapCostPct);
       if (closed) {
+        publishDecision("SELL", exitTrigger, timestamp);
+        publishPaper({ type: "fill", fill: { side: "SELL", price, quantity: closed.quantity, time: timestamp } });
         recordClosedTradePnl(riskState, closed.pnlUsdc);
         if (closed.pnlUsdc < 0) {
           startCooldown(riskState, mint, config, now);
@@ -170,7 +189,20 @@ async function tick(): Promise<void> {
         smaFast: price, smaSlow: price, smaTrend: null, rsi: 50,
       };
     }
-    if (!decision) continue; // not enough history yet
+    if (!decision) {
+      if (logPaperDecisions) {
+        const reason = `Waiting for more price history for the ${config.strategyMode} strategy ` +
+          `(quotes collected: ${history.length}).`;
+        logger.info(`WARMUP SOL @ ${price.toFixed(4)}: ${reason}`);
+        publishDecision("WARMUP", reason, timestamp);
+      }
+      continue;
+    }
+
+    if (logPaperDecisions && decision.signal === "HOLD") {
+      logger.info(`HOLD SOL @ ${price.toFixed(4)}: ${decision.reason}`);
+    }
+    publishDecision(decision.signal, decision.reason, timestamp);
 
     if (config.exitOnSignal && decision.signal === "SELL" && portfolio.openPositions.has(mint)) {
       const position = portfolio.openPositions.get(mint)!;
@@ -184,6 +216,7 @@ async function tick(): Promise<void> {
       }
       const closed = portfolio.closePosition(mint, price, "SIGNAL_EXIT", now, config.dexSwapCostPct);
       if (closed) {
+        publishPaper({ type: "fill", fill: { side: "SELL", price, quantity: closed.quantity, time: timestamp } });
         recordClosedTradePnl(riskState, closed.pnlUsdc);
         if (closed.pnlUsdc < 0) {
           startCooldown(riskState, mint, config, now);
@@ -209,6 +242,7 @@ async function tick(): Promise<void> {
 
       if (!risk.approved || !risk.positionSizeUsdc) {
         logger.risk(`Skipped BUY on ${short(mint)}: ${risk.reason}`);
+        publishDecision("HOLD", `BUY blocked by risk checks: ${risk.reason}`, timestamp);
         continue;
       }
 
@@ -231,6 +265,7 @@ async function tick(): Promise<void> {
         takeProfitPctFor(config)
       );
       if (opened) {
+        publishPaper({ type: "fill", fill: { side: "BUY", price, quantity: opened.quantity, time: timestamp } });
         logger.trade(
           `BUY ${short(mint)} @ ${price.toFixed(4)} — ${decision.reason} ` +
             `Size: ${opened.size.toFixed(2)} USDC. ` +
@@ -242,6 +277,7 @@ async function tick(): Promise<void> {
   }
 
   const equity = portfolio.totalEquity(priceMap);
+  publishPaper({ type: "balance", cash: portfolio.cashUsdc, equity });
   logger.info(
     `Equity: ${equity.toFixed(2)} USDC | Cash: ${portfolio.cashUsdc.toFixed(2)} | ` +
       `Open positions: ${portfolio.openPositions.size} | Today's P&L: ${riskState.dailyPnl.toFixed(2)}`
