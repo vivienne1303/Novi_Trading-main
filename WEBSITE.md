@@ -123,6 +123,64 @@ concurrent runners. A runner is stopped after five minutes without a session
 request, checked every 30 seconds. A service restart clears all sessions.
 Publish the homepage link only after verifying the public Render URL.
 
+### Optional email signup on the public Render app
+
+The paper page links to `/email-signup` when server email settings are present.
+Visitors can select SOL price alerts, Novi Daily, or both. A
+confirmation link expires after one hour. The unsubscribe link removes both
+topics and cancels any pending confirmation. Paper trading requires no signup.
+
+To enable signup on the public service, attach a persistent disk to a paid,
+single-instance Render web service and mount it at `/var/data`. Set
+`NOVI_EMAIL_STORE=/var/data/novi-subscriptions.json`, `RESEND_API_KEY` to a
+server-side Resend sending key, and `NOVI_EMAIL_FROM` to a sender on a domain
+verified in Resend. Keep `NOVI_WEB_PUBLIC_PAPER=true` and the existing build
+and start commands. Keep the subscription file private since it contains
+email addresses and unsubscribe tokens.
+
+Set `NOVI_EMAIL_DELIVERY_ENABLED=true` to start background delivery in the
+same web process. Set `JUPITER_API_KEY` for production price requests and
+`NOVI_SOLANA_RPC_URL` to a mainnet RPC that supports `getBlockTime`. Prices
+are sampled once a minute. The monitor ignores quotes older than two
+minutes and unavailable timestamps. It starts with a baseline, then emails
+when successive observed prices cross the confirmed USD target in the
+selected direction. It can miss movements between samples or while offline.
+Subscribers with an older SOL subscription must submit and confirm a target.
+
+Novi Daily requires its own confirmed opt-in. Existing crypto news digests
+do not enroll recipients in Novi Daily. Each edition includes the verified
+SOL reference price and 24-hour change, an observation and a beginner
+lesson. It includes an unsubscribe link and clearly labels paper trading
+as simulated.
+
+Leave `NOVI_DAILY_SCHEDULE_ENABLED` unset to keep recurring editions off.
+If enabled alongside `NOVI_EMAIL_DELIVERY_ENABLED`, Novi checks every 15
+minutes, starting at midnight UTC (8 a.m. Singapore time), and queues at
+most one edition per UTC day. Undelivered editions expire at the end of
+their UTC day. A licensed editorial feed is optional. Set
+`NOVI_NEWS_FEED_URL` to an HTTPS JSON array with `title`, `summary`, `url`
+(original HTTPS article link), and `publishedAt` (ISO 8601 with timezone).
+Use neutral summaries of up to 350 characters. Novi includes up to five
+articles from the prior UTC day.
+
+After compilation, run `node scripts/noviDailyPreview.mjs` for a live data,
+plain-text preview. Pass `--send-test <email>` to submit one private test
+through a configured Resend sender without creating a subscription or
+starting the schedule. Use a sender mailbox that can receive replies.
+
+The delivery file (`NOVI_EMAIL_STORE` plus `.delivery`) shares the same
+persistent disk. Keep one web instance. The durable queue retries with the
+same Resend idempotency key for up to 23 hours. It drops older queued mail
+to avoid resending after Resend's deduplication window.
+
+Free Render services sleep after idle traffic and cannot mount a persistent
+disk. For this setup, a paid Starter web service and a 1 GB disk start at
+US$7.25/month on a Hobby workspace, excluding provider costs. The web
+process runs both jobs, so it needs no separate Render cron service.
+
+After compiling TypeScript, run `node scripts/emailSubscriptionsSelfTest.mjs`
+and `node scripts/emailDeliverySelfTest.mjs` to test without sending real mail.
+
 ## Connected capabilities
 
 The existing Node/TypeScript runtime is reused with built-in HTTP and vanilla

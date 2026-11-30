@@ -34,9 +34,11 @@ type JupiterV3PriceResponse = Record<
  * Falls back gracefully (skips) any mint the API doesn't recognize,
  * e.g. a brand-new token without a live market yet.
  */
-export async function fetchPrices(mints: string[]): Promise<PricePoint[]> {
+type FeedPoint = PricePoint & { slot?: number; change24h?: number };
+
+export async function fetchPrices(mints: string[], options: { jupiterOnly?: boolean } = {}): Promise<FeedPoint[]> {
   const apiKey = process.env.JUPITER_API_KEY;
-  const baseUrl = process.env.JUPITER_PRICE_URL || (apiKey ? PRO_PRICE_URL : LITE_PRICE_URL);
+  const baseUrl = process.env.JUPITER_PRICE_URL || (apiKey || options.jupiterOnly ? PRO_PRICE_URL : LITE_PRICE_URL);
   const url = `${baseUrl}?ids=${mints.join(",")}`;
 
   let body: JupiterV3PriceResponse = {};
@@ -52,18 +54,19 @@ export async function fetchPrices(mints: string[]): Promise<PricePoint[]> {
     }
   }
   const now = Date.now();
-  const points: PricePoint[] = [];
+  const points: FeedPoint[] = [];
 
   for (const mint of mints) {
     const entry = body[mint];
     if (entry && typeof entry.usdPrice === "number" && Number.isFinite(entry.usdPrice) && entry.usdPrice > 0) {
-      points.push({ mint, price: entry.usdPrice, timestamp: now, source: "Jupiter" });
+      points.push({ mint, price: entry.usdPrice, timestamp: now, source: "Jupiter",
+        ...(options.jupiterOnly ? { slot: entry.blockId, change24h: entry.priceChange24h } : {}) });
     }
   }
 
   // SOLUSDT is an exchange-price proxy, allowed only for the paper runner.
   // Never silently change the price source for real execution.
-  if (process.env.PAPER_SOL_FALLBACK === "true" &&
+  if (!options.jupiterOnly && process.env.PAPER_SOL_FALLBACK === "true" &&
       (process.env.LIVE_TRADING || "false").toLowerCase() !== "true" &&
       mints.includes(SOL_MINT) && !points.some((p) => p.mint === SOL_MINT)) {
     const binance = (process.env.BINANCE_API_BASE || "https://api.binance.com").replace(/\/$/, "");

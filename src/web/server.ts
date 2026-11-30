@@ -8,6 +8,7 @@ import type { SpotState } from '../spotPullback/account.js';
 import type { Snapshot } from '../multiPerps/account.js';
 import { product } from './product.js';
 import { paperSession } from './paperSessions.js';
+import { configuredEmailSubscriptions } from './emailSubscriptions.js';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { assertMainnet, loadOwnedVault, prepareOwnerAction, USDC, WSOL, vaultAta, type VaultActionRequest } from './swigVault.js';
 
@@ -27,6 +28,15 @@ if (renderPreview && !publicPaper && !previewPassword?.trim()) {
   throw Error('Render preview requires NOVI_WEB_PASSWORD.');
 }
 const previewCredentials = renderPreview && !publicPaper ? digest(`novi:${previewPassword}`) : null;
+const emailSubscriptions = (() => {
+  if (!publicPaper) return null;
+  try {
+    return configuredEmailSubscriptions(`https://${previewHost}`);
+  } catch {
+    console.error('Novi email signup could not open its subscription store.');
+    return null;
+  }
+})();
 const read = (name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
 export function dashboard() {
   if (!existsSync(join(dir, 'forward.jsonl'))) throw Error('No spot journal. Run the paper experiment first.');
@@ -74,6 +84,7 @@ const server = createServer(async (req,res) => {
     }
     const origin = renderPreview ? `https://${previewHost}` : `http://${host}`;
     if (req.method !== 'GET' && req.headers.origin !== origin) return send(403,{error:'Invalid origin'});
+    if (emailSubscriptions && await emailSubscriptions.handle(req, res, url)) return;
     if (url.pathname.startsWith('/api/paper/')) {
       const result = paperSession(req.method, req.headers.cookie || '', url.pathname.slice('/api/paper/'.length), publicPaper ? 3 : 8);
       if (result.setCookie) res.setHeader('Set-Cookie', renderPreview ? `${result.setCookie}; Secure` : result.setCookie);
@@ -82,7 +93,9 @@ const server = createServer(async (req,res) => {
     if (renderPreview) {
       const file = previewFiles.get(url.pathname);
       if (!file || req.method !== 'GET') return send(404, {error:'Not available in the paper preview'});
-      const body = readFileSync(join(root, file));
+      const body = file === 'paper.html' && emailSubscriptions
+        ? readFileSync(join(root, file), 'utf8').replace('<!-- email-signup -->', '<p><a href="/email-signup">Sign up for Novi email updates</a></p>')
+        : readFileSync(join(root, file));
       const contentType = file.endsWith('.js') ? 'text/javascript' :
         file.endsWith('.css') ? 'text/css' : file.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8';
       res.writeHead(200, { 'Content-Type': contentType });
@@ -158,4 +171,11 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'});res.end(readFileSync(join(root,file)));
   } catch { send(503,{error:'Data unavailable. Check local session files or public market connectivity.'}); }
 });
-server.listen(port, bindAddress, () => console.log(`Novi ${publicPaper ? 'public paper service' : renderPreview ? 'paper preview' : 'local dashboard'} listening on ${bindAddress}:${port}`));
+server.listen(port, bindAddress, () => {
+  console.log(`Novi ${publicPaper ? 'public paper service' : renderPreview ? 'paper preview' : 'local dashboard'} listening on ${bindAddress}:${port}`);
+  try {
+    emailSubscriptions?.start();
+  } catch {
+    console.error('Novi email delivery could not start. Check delivery settings and its persistent state.');
+  }
+});
