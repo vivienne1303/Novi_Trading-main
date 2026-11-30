@@ -2,6 +2,10 @@
 
 .spaced{margin-top:20px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
+.hero .actions:has(.paper-cta){flex-wrap:wrap}
+.paper-cta{display:inline-block;border:1px solid var(--line);border-radius:8px;background:#241620;color:var(--text);padding:10px 16px}
+.paper-cta:hover{border-color:var(--teal);background:#341d2c}
+
 /* Black / pink identity, with a schematic automation motif. */
 :root{--bg:#08070b;--panel:#141017;--line:#352332;--muted:#b5a2b1;--teal:#ff78bb;--text:#fff0f7}
 body{background:radial-gradient(ellipse at 85% 0%,#ff379016,transparent 48%),var(--bg)}
