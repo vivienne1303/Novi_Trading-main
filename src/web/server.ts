@@ -17,12 +17,16 @@ const sessions = new Map<string, number>();
 const attempts = new Map<string, number[]>();
 const digest = (s: string) => createHash('sha256').update(s).digest();
 const renderPreview = process.env.RENDER === 'true';
+const publicPaper = renderPreview && process.env.NOVI_WEB_PUBLIC_PAPER === 'true';
 const previewHost = process.env.RENDER_EXTERNAL_HOSTNAME;
 const previewPassword = process.env.NOVI_WEB_PASSWORD;
-if (renderPreview && (!previewHost || !/^[a-z0-9-]+\.onrender\.com$/.test(previewHost) || !previewPassword?.trim())) {
-  throw Error('Render preview requires RENDER_EXTERNAL_HOSTNAME and NOVI_WEB_PASSWORD.');
+if (renderPreview && (!previewHost || !/^[a-z0-9-]+\.onrender\.com$/.test(previewHost))) {
+  throw Error('Render paper service requires RENDER_EXTERNAL_HOSTNAME.');
 }
-const previewCredentials = renderPreview ? digest(`novi:${previewPassword}`) : null;
+if (renderPreview && !publicPaper && !previewPassword?.trim()) {
+  throw Error('Render preview requires NOVI_WEB_PASSWORD.');
+}
+const previewCredentials = renderPreview && !publicPaper ? digest(`novi:${previewPassword}`) : null;
 const read = (name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
 export function dashboard() {
   if (!existsSync(join(dir, 'forward.jsonl'))) throw Error('No spot journal. Run the paper experiment first.');
@@ -71,7 +75,7 @@ const server = createServer(async (req,res) => {
     const origin = renderPreview ? `https://${previewHost}` : `http://${host}`;
     if (req.method !== 'GET' && req.headers.origin !== origin) return send(403,{error:'Invalid origin'});
     if (url.pathname.startsWith('/api/paper/')) {
-      const result = paperSession(req.method, req.headers.cookie || '', url.pathname.slice('/api/paper/'.length));
+      const result = paperSession(req.method, req.headers.cookie || '', url.pathname.slice('/api/paper/'.length), publicPaper ? 3 : 8);
       if (result.setCookie) res.setHeader('Set-Cookie', renderPreview ? `${result.setCookie}; Secure` : result.setCookie);
       return send(result.status, result.data);
     }
@@ -154,4 +158,4 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'});res.end(readFileSync(join(root,file)));
   } catch { send(503,{error:'Data unavailable. Check local session files or public market connectivity.'}); }
 });
-server.listen(port, bindAddress, () => console.log(`Novi ${renderPreview ? 'paper preview' : 'local dashboard'} listening on ${bindAddress}:${port}`));
+server.listen(port, bindAddress, () => console.log(`Novi ${publicPaper ? 'public paper service' : renderPreview ? 'paper preview' : 'local dashboard'} listening on ${bindAddress}:${port}`));

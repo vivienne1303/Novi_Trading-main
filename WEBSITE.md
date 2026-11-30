@@ -109,6 +109,20 @@ dashboard, its assets, and the paper session API. The runner starts with
 1,000 simulated USDC per session, and sessions reset after a service restart.
 Free-tier cold starts can delay the first request.
 
+### Public SOL paper trading
+
+Use a separate Free Web Service for public access, with the same build and
+start commands and `NOVI_WEB_PUBLIC_PAPER=true`. Leave that flag unset on
+the password-protected preview. The public service uses its Render-generated
+HTTPS hostname and needs no password or credentials. Wallet, checkout, and
+real-order routes are unavailable.
+
+Each browser session starts with 1,000 simulated USDC and is identified by a
+server-issued, secure HTTP-only cookie. The public service allows three
+concurrent runners. A runner is stopped after five minutes without a session
+request, checked every 30 seconds. A service restart clears all sessions.
+Publish the homepage link only after verifying the public Render URL.
+
 ## Connected capabilities
 
 The existing Node/TypeScript runtime is reused with built-in HTTP and vanilla

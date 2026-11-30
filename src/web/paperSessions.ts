@@ -33,14 +33,14 @@ function stop(session: PaperSession): void {
   session.worker.kill();
 }
 
-export function paperSession(method: string | undefined, cookie: string, operation: string) {
+export function paperSession(method: string | undefined, cookie: string, operation: string, maxWorkers: number) {
   let token = /(?:^|;\s*)novi_paper=([a-f0-9]{64})(?:;|$)/.exec(cookie)?.[1];
   let session = token ? sessions.get(token) : undefined;
   let setCookie: string | undefined;
   if (method === "POST" && operation === "start") {
     if (!session?.worker) {
       if ((!session && sessions.size >= 32) ||
-          [...sessions.values()].filter((item) => item.worker).length >= 8) {
+          [...sessions.values()].filter((item) => item.worker).length >= maxWorkers) {
         return { status: 429, data: { error: "Paper session capacity reached. Try again later." } };
       }
       if (!session) {
