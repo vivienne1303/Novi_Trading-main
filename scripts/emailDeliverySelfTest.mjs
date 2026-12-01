@@ -73,19 +73,21 @@ try {
 
   const article = {
     title: 'Exchange publishes quarterly report',
-    summary: 'The report lists trading volumes and revenue for the quarter.',
+    whyItMatters: 'The report lists trading volumes and revenue for the quarter.',
     url: 'https://publisher.example/quarterly-report',
     publishedAt: '2026-11-29T08:00:00Z',
   };
+  const market = { end: noon, btc: [100, ...Array(23).fill(101), 102], eth: Array(25).fill(2000) };
   let loads = 0;
   const load = async () => {
     loads++;
-    return { quote: { ...quote(101, 7), change24h: 2 }, articles: [
+    return { market, articles: [
       article, article, { ...article, title: 'Old article', publishedAt: '2026-11-28T08:00:00Z' },
     ] };
   };
-  assert.throws(() => buildNoviDaily(quote(101, 7), [], noon), /valid 24-hour change/);
-  assert.throws(() => buildNoviDaily({ ...quote(101, 7, noon - 3 * minute), change24h: 2 }, [], noon), /fresh SOL quote/);
+  assert.throws(() => buildNoviDaily(market, [], noon), /reviewed headline/);
+  assert.throws(() => buildNoviDaily({ ...market, end: noon - 60 * minute }, [article], noon), /current BTC and ETH/);
+  await delivery.digest(async () => ({ market }), noon);
   await delivery.digest(load, noon);
   delivery = restart();
   await delivery.digest(load, noon);
@@ -100,16 +102,20 @@ try {
   assert.equal(digests[0].to, 'above@example.org');
   assert.equal(digests[0].text.split(article.url).length, 2);
   assert.match(digests[0].text, /2026-11-29T08:00:00.000Z/);
-  assert.match(digests[0].text, /24-hour price change: \+2.00%/);
-  assert.match(digests[0].text, /What Novi observed/);
+  assert.match(digests[0].text, /BTC: \$102\.00 USD · \+2\.00% over 24 hours/);
   assert.match(digests[0].text, /Beginner lesson/);
-  assert.match(digests[0].text, /paper-trading results are simulated/);
   assert.match(digests[0].text, /For information only/);
   assert.match(digests[0].text, /\/email-signup\/unsubscribe\?token=a/);
+  assert.match(digests[0].html, /\$102\.00/);
+  assert.match(digests[0].html, /https:\/\/novi\.example\/email-signup\/unsubscribe\?token=a/);
+  assert.doesNotMatch(digests[0].html, /NOVI_SUBSCRIPTION_FOOTER|one-off test/);
   assert.doesNotMatch(digests[0].text, /Old article/);
 
   const nextDay = noon + 24 * 60 * minute;
-  await delivery.digest(async () => ({ quote: { ...quote(102, 9, nextDay), change24h: -1 } }), nextDay);
+  await delivery.digest(async () => ({
+    market: { ...market, end: nextDay },
+    articles: [{ ...article, publishedAt: '2026-11-30T08:00:00Z' }],
+  }), nextDay);
   await delivery.flush(nextDay + 24 * 60 * minute - 12 * 60 * minute);
   assert.equal([...sent.values()].filter(message => message.subject.startsWith('Novi Daily')).length, 1);
 

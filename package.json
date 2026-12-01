@@ -39,7 +39,9 @@
     "week": "tsx scripts/weekPlan.ts",
     "web": "npm run build && node dist/web/server.js",
     "web:start": "node dist/web/server.js",
-    "test-web": "npm run build && node scripts/webSelfTest.mjs"
+    "test-web": "npm run build && node scripts/webSelfTest.mjs",
+    "test-email": "npm run build && node scripts/emailSubscriptionsSelfTest.mjs && node scripts/emailDeliverySelfTest.mjs && node scripts/dailyLessonsSelfTest.mjs && node scripts/dailyEmailTemplateSelfTest.mjs",
+    "preview-email": "npm run build && node scripts/noviDailyHtmlSample.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",

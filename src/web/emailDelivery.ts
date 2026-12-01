@@ -1,10 +1,12 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fetchPrices } from '../priceFeed.js';
+import { loadDailyMarket, marketSource, marketSourceUrl, marketWindow, percent, priceChange,
+  singaporeTime, usd, type DailyMarket } from './dailyMarket.js';
+import { renderDailyEmail, finalizeDailyEmail, type DailyStory } from './dailyEmailTemplate.js';
 import type { Sender, Subscription } from './emailSubscriptions.js';
 
 type Quote = { price: number; source: string; timestamp: number; slot: number; change24h?: number };
-type Article = { title: string; summary: string; url: string; publishedAt: string };
 type Observation = { side?: 'above' | 'below'; slot: number };
 type Delivery = {
   id: string;
@@ -12,6 +14,7 @@ type Delivery = {
   ruleId?: string;
   subject: string;
   text: string;
+  html?: string;
   queuedAt: number;
 };
 type State = { observations: Record<string, Observation>; digestDay?: string; outbox: Delivery[] };
@@ -28,35 +31,40 @@ function freshQuote(quote: Quote, now: number) {
     Number.isFinite(quote.timestamp) && quote.timestamp <= now && now - quote.timestamp <= maxQuoteAge;
 }
 
-export function buildNoviDaily(quote: Quote, articles: unknown = [], now = Date.now()) {
-  const change = quote.change24h;
-  if (!freshQuote(quote, now) || typeof change !== 'number' || !Number.isFinite(change) || change < -100) {
-    throw new Error('A fresh SOL quote and valid 24-hour change are required for Novi Daily');
-  }
+export function buildNoviDaily(market: DailyMarket, articles: unknown, now = Date.now()) {
   const date = new Date(now).toISOString().slice(0, 10);
-  const signedChange = `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`;
-  const observed = change === 0
-    ? 'The source reported no net change from 24 hours earlier. The price could still have moved within that window.'
-    : `The source reported a ${change > 0 ? 'higher' : 'lower'} reference price than 24 hours earlier. This comparison describes those two points in time.`;
-  const news = digestArticles(articles, Date.parse(date));
-  const headlines = news.length ? [
-    '', 'Crypto news from the previous UTC day',
-    ...news.map(article => `${article.title}\n${article.summary}\nPublished ${article.publishedAt}\n${article.url}\n`),
-  ] : [];
+  const story = selectDailyStory(articles, Date.parse(date));
+  if (!story) throw new Error('Novi Daily requires a reviewed headline from the previous UTC day');
+  if (!Number.isSafeInteger(market.end) || market.end > now || now - market.end >= 3_600_000 ||
+      ![market.btc, market.eth].every(prices => prices.length === 25 &&
+        prices.every(price => Number.isFinite(price) && price > 0))) {
+    throw new Error('Novi Daily requires complete, current BTC and ETH hourly prices');
+  }
+
+  const { btc, eth, end } = market;
+  const startPrice = usd.format(btc[0]);
+  const endPrice = usd.format(btc.at(-1)!);
+  const change = percent.format(priceChange(btc) / 100);
+  const range = `${usd.format(Math.min(...btc))} to ${usd.format(Math.max(...btc))}`;
+  const lesson = {
+    title: 'What does a 24-hour change measure?',
+    text: `Bitcoin started at ${startPrice} and ended at ${endPrice}, a change of ${change}. ` +
+      `To get that percentage, subtract the starting price from the ending price, divide by the starting price, and multiply by 100. ` +
+      `The hourly closes ranged from ${range}. Read the dots from left to right to see how the price moved between the two endpoints.`,
+  };
   return {
     subject: `Novi Daily · ${date}`,
+    html: renderDailyEmail({ date, market, lesson, story }),
     text: [
       `Novi Daily | ${date} UTC`, '',
-      'SOL market snapshot',
-      `Reference price: USD ${quote.price.toFixed(2)}`,
-      `24-hour price change: ${signedChange}`,
-      `Source: ${quote.source} · https://developers.jup.ag/docs/price`,
-      `Quote time: ${new Date(quote.timestamp).toISOString()} · Solana slot ${quote.slot}`,
-      '', 'What Novi observed', observed,
-      '', 'Beginner lesson: What does a 24-hour change measure?',
-      'It compares two prices 24 hours apart. If a price goes from $100 to $102, that is a 2% increase. The percentage tells you where the window ended. It leaves out the highs and lows along the way.',
-      '', 'Paper trading: Novi’s paper-trading results are simulated. This edition includes no trading results.',
-      ...headlines,
+      story.title, `Why it matters. ${story.whyItMatters}`, `Published ${story.publishedAt}`, story.url,
+      '', `Market snapshot · ${singaporeTime.format(end)} SGT`,
+      ...([['BTC', btc], ['ETH', eth]] as const).map(([symbol, prices]) =>
+        `${symbol}: ${usd.format(prices.at(-1)!)} USD · ${percent.format(priceChange(prices) / 100)} over 24 hours`),
+      `Source: ${marketSource} hourly closes · ${marketSourceUrl}`,
+      '', `Beginner lesson: ${lesson.title}`, lesson.text,
+      `Chart window: ${singaporeTime.format(end - marketWindow)} SGT to ${singaporeTime.format(end)} SGT`,
+      `Bitcoin hourly closes (USD): ${btc.map(price => usd.format(price)).join(' → ')}`,
     ].join('\n'),
   };
 }
@@ -110,14 +118,15 @@ export function createEmailDelivery(file: string, origin: string, subscriptions:
     }
   }
 
-  async function digest(load: () => Promise<{ quote: Quote; articles?: unknown }>, time?: number) {
+  async function digest(load: () => Promise<{ market: DailyMarket; articles?: unknown }>, time?: number) {
     const date = new Date(time ?? Date.now()).toISOString().slice(0, 10);
     if (state.digestDay && state.digestDay >= date) return;
     if (!subscriptions().some(row => row.active.includes('daily'))) return;
-    const { quote, articles } = await load();
+    const { market, articles } = await load();
     const now = time ?? Date.now();
     if (new Date(now).toISOString().slice(0, 10) !== date || (state.digestDay && state.digestDay >= date)) return;
-    const edition = buildNoviDaily(quote, articles, now);
+    if (!selectDailyStory(articles, Date.parse(date))) return;
+    const edition = buildNoviDaily(market, articles, now);
     // Read current consent again after fetching articles.
     const deliveries = subscriptions().filter(row => row.active.includes('daily')).map(row => ({
       id: `digest/${date}/${createHash('sha256').update(row.unsubscribeToken).digest('hex')}`,
@@ -145,6 +154,8 @@ export function createEmailDelivery(file: string, origin: string, subscriptions:
           await send({
             to: row.email,
             subject: item.subject,
+            ...(item.html ? { html: finalizeDailyEmail(item.html,
+              `${origin}/email-signup/unsubscribe?token=${row.unsubscribeToken}`) } : {}),
             text: `${item.text}\n${informational}\n\nUnsubscribe from all Novi emails: ` +
               `${origin}/email-signup/unsubscribe?token=${row.unsubscribeToken}\n`,
           }, item.id);
@@ -163,11 +174,11 @@ export function createEmailDelivery(file: string, origin: string, subscriptions:
   return { observe, digest, flush };
 }
 
-function digestArticles(input: unknown, end: number): Article[] {
+function selectDailyStory(input: unknown = [], end: number): DailyStory | undefined {
   if (!Array.isArray(input)) throw new Error('Invalid news feed');
-  const articles: Article[] = [];
+  const articles: DailyStory[] = [];
   for (const item of input) {
-    if (!item || typeof item.title !== 'string' || typeof item.summary !== 'string' ||
+    if (!item || typeof item.title !== 'string' || typeof item.whyItMatters !== 'string' ||
         typeof item.url !== 'string' || typeof item.publishedAt !== 'string') continue;
     const timestamp = Date.parse(item.publishedAt);
     if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(item.publishedAt) ||
@@ -176,17 +187,12 @@ function digestArticles(input: unknown, end: number): Article[] {
     try { url = new URL(item.url); } catch { continue; }
     if (url.protocol !== 'https:' || url.username || url.password) continue;
     const title = item.title.replace(/\s+/g, ' ').trim();
-    const summary = item.summary.replace(/\s+/g, ' ').trim();
-    if (!title || title.length > 200 || !summary || summary.length > 350) continue;
+    const whyItMatters = item.whyItMatters.replace(/\s+/g, ' ').trim();
+    if (!title || title.length > 200 || !whyItMatters || whyItMatters.length > 350) continue;
     url.hash = '';
-    articles.push({ title, summary, url: url.href, publishedAt: new Date(timestamp).toISOString() });
+    articles.push({ title, whyItMatters, url: url.href, publishedAt: new Date(timestamp).toISOString() });
   }
-  const seen = new Set<string>();
-  return articles.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).filter(article => {
-    if (seen.has(article.url)) return false;
-    seen.add(article.url);
-    return true;
-  }).slice(0, 5);
+  return articles.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0];
 }
 
 export async function solQuote(rpc: string): Promise<Quote | null> {
@@ -230,17 +236,17 @@ export function startEmailDelivery(file: string, origin: string, subscriptions: 
     if (quote) delivery.observe(quote);
   });
   if (dailyEnabled) schedule('Novi Daily', 15 * minute, async () => {
-    await delivery.digest(async () => {
-      let articles: unknown;
-      if (feed) {
-        const response = await fetch(feed, { redirect: 'error', signal: AbortSignal.timeout(5000) });
-        if (!response.ok) throw new Error('News feed unavailable');
-        articles = await response.json();
-      }
-      const quote = await solQuote(rpc);
-      if (!quote) throw new Error('SOL quote timestamp unavailable');
-      return { quote, articles };
-    });
+    await delivery.digest(() => loadDailyEditionInputs(feed));
   });
   schedule('outbox', minute, async () => { await delivery.flush(undefined, dailyEnabled); });
+}
+
+// The configured editorial feed supplies fact-checked headlines and original explanations.
+export async function loadDailyEditionInputs(feed?: string) {
+  if (!feed) throw new Error('Configure the reviewed news feed for Novi Daily');
+  if (new URL(feed).protocol !== 'https:') throw new Error('Novi Daily requires an HTTPS news feed');
+  const response = await fetch(feed, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error('News feed unavailable');
+  const articles: unknown = await response.json();
+  return { articles, market: await loadDailyMarket() };
 }

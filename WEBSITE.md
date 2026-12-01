@@ -147,26 +147,33 @@ when successive observed prices cross the confirmed USD target in the
 selected direction. It can miss movements between samples or while offline.
 Subscribers with an older SOL subscription must submit and confirm a target.
 
-Novi Daily requires its own confirmed opt-in. Existing crypto news digests
-do not enroll recipients in Novi Daily. Each edition includes the verified
-SOL reference price and 24-hour change, an observation and a beginner
-lesson. It includes an unsubscribe link and clearly labels paper trading
-as simulated.
+Novi Daily requires its own confirmed opt-in. Each edition opens with one
+reviewed crypto headline, its source, and a short explanation of why it
+matters. The BTC and ETH snapshot shows Coinbase Exchange hourly closes in
+USD, their 24-hour changes and the snapshot time in Singapore. The beginner
+lesson uses a Bitcoin chart with 25 hourly closes and labels both endpoints.
+Subscribers receive HTML and plain-text versions with an unsubscribe link.
 
 Leave `NOVI_DAILY_SCHEDULE_ENABLED` unset to keep recurring editions off.
 If enabled alongside `NOVI_EMAIL_DELIVERY_ENABLED`, Novi checks every 15
 minutes, starting at midnight UTC (8 a.m. Singapore time), and queues at
 most one edition per UTC day. Undelivered editions expire at the end of
-their UTC day. A licensed editorial feed is optional. Set
-`NOVI_NEWS_FEED_URL` to an HTTPS JSON array with `title`, `summary`, `url`
-(original HTTPS article link), and `publishedAt` (ISO 8601 with timezone).
-Use neutral summaries of up to 350 characters. Novi includes up to five
-articles from the prior UTC day.
+their UTC day.
 
-After compilation, run `node scripts/noviDailyPreview.mjs` for a live data,
-plain-text preview. Pass `--send-test <email>` to submit one private test
-through a configured Resend sender without creating a subscription or
-starting the schedule. Use a sender mailbox that can receive replies.
+Set `NOVI_NEWS_FEED_URL` to an HTTPS JSON array from a trusted editorial
+source. Each fact-checked entry needs `title`, `whyItMatters` (plain English,
+up to 350 characters), `url` (original HTTPS source), and `publishedAt`
+(ISO 8601 with timezone). Novi checks the fields and selects the newest
+eligible item from the previous UTC day. Editorial review verifies the
+facts before publication to the feed. Novi queues an edition only when it
+has a qualifying headline and complete recent Coinbase hourly prices.
+
+Run `npm run preview-email` for a local HTML preview that uses a historical
+SEC announcement and recorded market prices. It fetches public Coinbase
+prices and sends no email. After compilation, `node scripts/noviDailyPreview.mjs`
+previews the current edition with the configured editorial feed. Its explicit
+`--send-test <email>` option sends a one-off preview through a configured
+Resend sender without creating a subscription or starting the schedule.
 
 The delivery file (`NOVI_EMAIL_STORE` plus `.delivery`) shares the same
 persistent disk. Keep one web instance. The durable queue retries with the
@@ -180,6 +187,8 @@ process runs both jobs, so it needs no separate Render cron service.
 
 After compiling TypeScript, run `node scripts/emailSubscriptionsSelfTest.mjs`
 and `node scripts/emailDeliverySelfTest.mjs` to test without sending real mail.
+Run `node scripts/dailyLessonsSelfTest.mjs` to check the lesson rotation,
+daily market observations and news selection without network access.
 
 ## Connected capabilities
 

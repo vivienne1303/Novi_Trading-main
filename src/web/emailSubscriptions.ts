@@ -16,7 +16,7 @@ export type Subscription = {
   rule?: PriceRule;
   pending?: { hash: string; expires: number; topics: StoredTopic[]; rule?: PriceRule };
 };
-export type Sender = (message: { to: string; subject: string; text: string }, key?: string) => Promise<void>;
+export type Sender = (message: { to: string; subject: string; text: string; html?: string }, key?: string) => Promise<void>;
 const path = '/email-signup';
 const token = () => randomBytes(32).toString('hex');
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
