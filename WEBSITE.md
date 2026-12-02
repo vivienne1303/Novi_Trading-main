@@ -138,6 +138,12 @@ verified in Resend. Keep `NOVI_WEB_PUBLIC_PAPER=true` and the existing build
 and start commands. Keep the subscription file private since it contains
 email addresses and unsubscribe tokens.
 
+To enable the private subscriber dashboard, set `NOVI_DAILY_ADMIN_PASSWORD`
+on the public Render service to a unique random password of at least 24
+characters. Visit `/admin/novi-daily` over HTTPS and sign in as
+`vivienne@xcorp.sg` with that password. The dashboard shows confirmed Novi
+Daily addresses only. It works with automatic delivery disabled.
+
 Set `NOVI_EMAIL_DELIVERY_ENABLED=true` to start background delivery in the
 same web process. Set `JUPITER_API_KEY` for production price requests and
 `NOVI_SOLANA_RPC_URL` to a mainnet RPC that supports `getBlockTime`. Prices

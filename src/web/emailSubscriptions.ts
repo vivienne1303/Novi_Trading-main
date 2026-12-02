@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { renameSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -18,11 +18,17 @@ export type Subscription = {
 };
 export type Sender = (message: { to: string; subject: string; text: string; html?: string }, key?: string) => Promise<void>;
 const path = '/email-signup';
+const adminPath = '/admin/novi-daily';
+const adminEmail = 'vivienne@xcorp.sg';
+const escapeHtml = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const token = () => randomBytes(32).toString('hex');
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const validToken = /^[a-f0-9]{64}$/;
 
-export function createEmailSubscriptions(file: string, origin: string, send: Sender) {
+export function createEmailSubscriptions(file: string, origin: string, send: Sender, adminPassword?: string) {
+  const adminCredentials = adminPassword && adminPassword.trim().length >= 24
+    ? Buffer.from(hash(`${adminEmail}:${adminPassword}`), 'hex')
+    : null;
   let rows: Subscription[];
   try {
     rows = JSON.parse(readFileSync(file, 'utf8'));
@@ -64,6 +70,25 @@ export function createEmailSubscriptions(file: string, origin: string, send: Sen
   }
 
   const handle = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
+    if (url.pathname === adminPath) {
+      if (!adminCredentials) return false;
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      const auth = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(req.headers.authorization ?? '')?.[1];
+      if (!auth || !timingSafeEqual(Buffer.from(hash(Buffer.from(auth, 'base64').toString('utf8')), 'hex'), adminCredentials)) {
+        res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Novi Daily admin", charset="UTF-8"' }).end();
+        return true;
+      }
+      if (req.method !== 'GET') {
+        res.writeHead(405, { Allow: 'GET' }).end();
+        return true;
+      }
+      const addresses = [...new Set(rows.filter(row => row.active.includes('daily')).map(row => row.email))].sort();
+      const list = addresses.map(email => `<li>${escapeHtml(email)}</li>`).join('');
+      page(res, 200, 'Novi Daily subscribers',
+        `<p>Confirmed subscribers: ${addresses.length}</p>${list ? `<ul>${list}</ul>` : '<p>No confirmed subscribers yet.</p>'}`);
+      return true;
+    }
     const action = url.pathname === path ? 'signup' :
       url.pathname === path + '/confirm' ? 'confirm' :
       url.pathname === path + '/unsubscribe' ? 'unsubscribe' : null;
@@ -190,7 +215,7 @@ export function configuredEmailSubscriptions(origin: string) {
   const from = process.env.NOVI_EMAIL_FROM;
   if (!file || !isAbsolute(file) || !apiKey || !from) return null;
   const send = resendSender(apiKey, from);
-  const handle = createEmailSubscriptions(file, origin, send);
+  const handle = createEmailSubscriptions(file, origin, send, process.env.NOVI_DAILY_ADMIN_PASSWORD);
   return { handle, start: () => {
     if (process.env.NOVI_EMAIL_DELIVERY_ENABLED === 'true') {
       startEmailDelivery(file + '.delivery', origin, handle.subscriptions, send);
