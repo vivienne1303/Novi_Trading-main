@@ -155,18 +155,48 @@ lesson uses a Bitcoin chart with 25 hourly closes and labels both endpoints.
 Subscribers receive HTML and plain-text versions with an unsubscribe link.
 
 Leave `NOVI_DAILY_SCHEDULE_ENABLED` unset to keep recurring editions off.
-If enabled alongside `NOVI_EMAIL_DELIVERY_ENABLED`, Novi checks every 15
-minutes, starting at midnight UTC (8 a.m. Singapore time), and queues at
-most one edition per UTC day. Undelivered editions expire at the end of
-their UTC day.
+When enabled alongside `NOVI_EMAIL_DELIVERY_ENABLED`, the worker checks for
+the daily edition during the 10:00 AM minute in `Asia/Singapore` (02:00 UTC).
+If the worker misses that minute or the edition is incomplete, it skips that
+date. It queues at most one message per confirmed address for each Singapore
+date. Queued messages may retry with the same Resend idempotency key until
+Singapore midnight. The worker rechecks consent before sending.
 
 Set `NOVI_NEWS_FEED_URL` to an HTTPS JSON array from a trusted editorial
 source. Each fact-checked entry needs `title`, `whyItMatters` (plain English,
 up to 350 characters), `url` (original HTTPS source), and `publishedAt`
-(ISO 8601 with timezone). Novi checks the fields and selects the newest
-eligible item from the previous UTC day. Editorial review verifies the
-facts before publication to the feed. Novi queues an edition only when it
-has a qualifying headline and complete recent Coinbase hourly prices.
+(ISO 8601 with timezone). Scheduled entries also require these fields.
+
+| Field | Value |
+| --- | --- |
+| `editionDate` | Singapore edition date in `YYYY-MM-DD` format |
+| `approved` | JSON boolean `true`, set by the reviewer after checking the story, lesson and link |
+| `reviewedAt` | ISO 8601 timestamp with timezone, at or after the story's publication and before the send |
+| `lesson` | Object with `title` and `text` tied to the story or chart |
+| `fact` | Short, fact-checked crypto fact, up to 350 characters |
+| `video` | Object with `title`, `channel`, `duration` (minutes:seconds), and a public `https://www.youtube.com/watch?v=...` URL |
+
+Restrict write access to the editorial feed to reviewers. Reviewers verify the
+original source and fact, check the beginner lesson, and play the video to
+confirm it teaches a crypto or paper-trading concept covered in the lesson.
+Rotate topics such as order books, fees, slippage, wallet safety and how
+blockchains work. The worker skips candidates that repeat the previous
+queued edition's source link, lesson title, crypto fact or YouTube video.
+The email subject uses the edition date without a video suffix. The worker validates the approval fields and
+selects the newest approved headline published in the preceding 24 hours.
+It fetches and validates the latest completed BTC and ETH hourly closes
+from Coinbase at send time. Missing approval, missing fields, incomplete
+prices or an unavailable upstream service cause the worker to skip the
+edition if the 10:00 AM window closes.
+
+Before enabling production, verify signup, confirmation and unsubscribe on
+the live HTTPS service. Run one always-on delivery worker with durable
+subscription and delivery state, verified Resend credentials, and network
+access to the editorial feed and Coinbase. The current in-process worker
+also requires the configured HTTPS Solana RPC. Render Free spins down and
+cannot reliably run this schedule. Either move to an always-on service
+with a persistent disk, or implement shared durable storage and an
+always-on worker before enabling the two delivery flags.
 
 Run `npm run preview-email` for a local HTML preview that uses a historical
 SEC announcement and recorded market prices. It fetches public Coinbase

@@ -77,25 +77,44 @@ try {
     url: 'https://publisher.example/quarterly-report',
     publishedAt: '2026-11-29T08:00:00Z',
   };
-  const market = { end: noon, btc: [100, ...Array(23).fill(101), 102], eth: Array(25).fill(2000) };
+  const sendTime = Date.parse('2026-11-30T02:00:00Z');
+  const market = { end: sendTime, btc: [100, ...Array(23).fill(101), 102], eth: Array(25).fill(2000) };
+  const reviewed = { ...article, editionDate: '2026-11-30', approved: true,
+    reviewedAt: '2026-11-30T01:00:00Z',
+    fact: 'Bitcoin blocks record transactions.',
+    lesson: { title: 'Reading a report', text: 'Trading volume counts trades over a period.' },
+    video: { title: 'A lesson', channel: 'Example', duration: '4:28',
+      url: 'https://www.youtube.com/watch?v=JXJKiNCuFKY' } };
   let loads = 0;
   const load = async () => {
     loads++;
     return { market, articles: [
-      article, article, { ...article, title: 'Old article', publishedAt: '2026-11-28T08:00:00Z' },
+      article, reviewed, { ...reviewed, title: 'Old article', publishedAt: '2026-11-28T08:00:00Z' },
     ] };
   };
-  assert.throws(() => buildNoviDaily(market, [], noon), /reviewed headline/);
-  assert.throws(() => buildNoviDaily({ ...market, end: noon - 60 * minute }, [article], noon), /current BTC and ETH/);
-  await delivery.digest(async () => ({ market }), noon);
-  await delivery.digest(load, noon);
-  delivery = restart();
-  await delivery.digest(load, noon);
-  await delivery.flush(noon, false);
+  assert.throws(() => buildNoviDaily(market, [], sendTime), /reviewed headline/);
+  assert.throws(() => buildNoviDaily({ ...market, end: sendTime - 60 * minute }, [article], sendTime), /current BTC and ETH/);
+  await delivery.digest(load, sendTime - 1);
+  await delivery.digest(load, sendTime + minute);
+  assert.equal(loads, 0);
+  for (const candidate of [article, { ...reviewed, approved: false }, { ...reviewed, fact: undefined }, { ...reviewed, video: undefined },
+    { ...reviewed, editionDate: '2026-11-29' }, { ...reviewed, reviewedAt: '2026-11-30T02:01:00Z' }]) {
+    await delivery.digest(async () => ({ market, articles: [candidate] }), sendTime);
+  }
+  await delivery.digest(async () => ({ market: { ...market, end: sendTime - 60 * minute }, articles: [reviewed] }), sendTime);
+  await assert.rejects(delivery.digest(async () => ({ market: { ...market, eth: [] },
+    articles: [reviewed] }), sendTime), /current BTC and ETH/);
+  await delivery.flush(sendTime);
   assert.ok(![...sent.values()].some(message => message.subject.startsWith('Novi Daily')));
-  await delivery.flush(noon);
+  loseResponse = true;
+  await delivery.digest(load, sendTime);
   delivery = restart();
-  await delivery.flush(noon);
+  await delivery.digest(load, sendTime);
+  await delivery.flush(sendTime, false);
+  assert.ok(![...sent.values()].some(message => message.subject.startsWith('Novi Daily')));
+  await delivery.flush(sendTime);
+  delivery = restart();
+  await delivery.flush(sendTime + minute);
   assert.equal(loads, 1);
   const digests = [...sent.values()].filter(message => message.subject.startsWith('Novi Daily'));
   assert.equal(digests.length, 1);
@@ -103,7 +122,12 @@ try {
   assert.equal(digests[0].text.split(article.url).length, 2);
   assert.match(digests[0].text, /2026-11-29T08:00:00.000Z/);
   assert.match(digests[0].text, /BTC: \$102\.00 USD · \+2\.00% over 24 hours/);
-  assert.match(digests[0].text, /Beginner lesson/);
+  assert.match(digests[0].text, /Beginner lesson: Reading a report/);
+  assert.match(digests[0].text, /10:00 SGT/);
+  assert.match(digests[0].text, /Watch on YouTube/);
+  assert.match(digests[0].html, /Watch on YouTube/);
+  assert.match(digests[0].html, /Bitcoin blocks record transactions/);
+  assert.equal(attempts.filter(id => id.startsWith('digest/')).length, 2);
   assert.match(digests[0].text, /For information only/);
   assert.match(digests[0].text, /\/email-signup\/unsubscribe\?token=a/);
   assert.match(digests[0].html, /\$102\.00/);
@@ -111,12 +135,16 @@ try {
   assert.doesNotMatch(digests[0].html, /NOVI_SUBSCRIPTION_FOOTER|one-off test/);
   assert.doesNotMatch(digests[0].text, /Old article/);
 
-  const nextDay = noon + 24 * 60 * minute;
+  const nextDay = sendTime + 24 * 60 * minute;
   await delivery.digest(async () => ({
     market: { ...market, end: nextDay },
-    articles: [{ ...article, publishedAt: '2026-11-30T08:00:00Z' }],
+    articles: [{ ...reviewed, editionDate: '2026-12-01', publishedAt: '2026-11-30T08:00:00Z',
+      reviewedAt: '2026-12-01T01:00:00Z', url: 'https://example.org/new-story',
+      fact: 'Bitcoin halvings change the block subsidy.',
+      lesson: { title: 'Reading an order book', text: 'Bids and asks are listed separately.' },
+      video: { ...reviewed.video, url: 'https://www.youtube.com/watch?v=kjSQSBne0wg' } }],
   }), nextDay);
-  await delivery.flush(nextDay + 24 * 60 * minute - 12 * 60 * minute);
+  await delivery.flush(nextDay + 14 * 60 * minute);
   assert.equal([...sent.values()].filter(message => message.subject.startsWith('Novi Daily')).length, 1);
 
   delivery.observe(quote(101, 9), noon);

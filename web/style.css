@@ -36,3 +36,40 @@ input,select{background:#0e0a11}.landing{max-width:1200px}
 .brand-home{padding:0;border:0;background:transparent;color:var(--text);text-align:left}.brand-home:hover{background:transparent;color:var(--teal)}
 
 .brand-wordmark{display:block;width:140px;height:auto;object-fit:contain;flex-shrink:0}.landing header{gap:16px;flex-wrap:wrap}@media(max-width:720px){.brand-wordmark{width:110px}}
+
+.daily-signup { margin-top: 1.5rem; padding: 1rem; border: 1px solid #654358; border-radius: 1rem; }
+.daily-signup h2 { margin: 0; }
+.landing .hero .daily-signup p { font-size: 1rem; margin: .4rem 0 .75rem; }
+.daily-signup label { display: block; font-size: .9rem; margin-bottom: .35rem; }
+.daily-signup-fields { display: flex; flex-wrap: wrap; gap: .5rem; }
+.daily-signup-fields input { flex: 1 1 12rem; min-width: 0; padding: .65rem; border: 1px solid #987089; border-radius: .5rem; color: inherit; background: #1b121c; }
+.landing .hero #daily-signup-help { font-size: .875rem; margin: .6rem 0 0; }
+
+.membership a.vault-controls-link,
+.membership .row a.button[href="/vault.html"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: .55rem 1rem;
+  border: 1px solid #75425f;
+  border-radius: .75rem;
+  background: #2b1828;
+  color: #ffc1e0;
+  box-shadow: none;
+  font-size: .9375rem;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: center;
+  text-decoration: none;
+}
+.membership a.vault-controls-link:hover,
+.membership .row a.button[href="/vault.html"]:hover {
+  background: #3c2035;
+  border-color: #d678a9;
+}
+.membership a.vault-controls-link:focus-visible,
+.membership .row a.button[href="/vault.html"]:focus-visible {
+  outline: 2px solid #ff9dce;
+  outline-offset: 3px;
+}

@@ -3,8 +3,8 @@ import { marketSource, marketSourceUrl, marketWindow, percent, priceChange, sing
 import type { DailyLesson } from './dailyLessons.js';
 
 export type DailyStory = { title: string; whyItMatters: string; url: string; publishedAt: string };
-type LessonVideo = { title: string; channel: string; duration: string; url: string };
-type DailyEmail = { date: string; market: DailyMarket; lesson: DailyLesson; story: DailyStory; video?: LessonVideo };
+export type LessonVideo = { title: string; channel: string; duration: string; url: string };
+type DailyEmail = { date: string; market: DailyMarket; lesson: DailyLesson; story: DailyStory; video?: LessonVideo; fact?: string; editionZone?: 'SGT' | 'UTC' };
 
 const footerMarker = '<!--NOVI_SUBSCRIPTION_FOOTER-->';
 const noviLogoUrl = 'https://novi-paper-public.onrender.com/assets/novi-logo.png';
@@ -38,7 +38,7 @@ function bitcoinChart({ btc, end }: DailyMarket) {
     </table>`;
 }
 
-export function renderDailyEmail({ date, market, lesson, story, video }: DailyEmail) {
+export function renderDailyEmail({ date, market, lesson, story, video, fact, editionZone = 'UTC' }: DailyEmail) {
   const label = 'font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;';
   const pad = 'padding:24px 20px;';
   const snapshot = ([symbol, prices]: [string, number[]]) => `<tr>
@@ -55,7 +55,7 @@ export function renderDailyEmail({ date, market, lesson, story, video }: DailyEm
   <tr><td bgcolor="#171019" style="${pad}color:#fff7fc;">
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;"><tr>
       <td width="34" valign="middle"><img src="${noviLogoUrl}" width="34" height="34" alt="" style="display:block;width:34px;height:34px;border-radius:50%;background:#45253d;object-fit:contain;"></td>
-      <td valign="middle" style="${label}color:#ff95ca;padding-left:10px;">Novi Daily · ${escape(date)} UTC</td>
+      <td valign="middle" style="${label}color:#ff95ca;padding-left:10px;">Novi Daily · ${escape(date)} ${editionZone}</td>
     </tr></table>
     <h1 style="font-size:30px;line-height:1.15;margin:0 0 16px;">${escape(story.title)}</h1>
     <p style="font-size:15px;line-height:1.6;margin:0 0 14px;"><strong>Why it matters.</strong> ${escape(story.whyItMatters)}</p>
@@ -82,6 +82,7 @@ export function renderDailyEmail({ date, market, lesson, story, video }: DailyEm
         <a href="${httpsLink(video.url)}" style="display:inline-block;padding:12px 16px;color:#fff;font-size:14px;font-weight:700;text-decoration:none;">Watch on YouTube</a>
       </td></tr></table>
     <p style="font-size:12px;line-height:1.5;color:#6c5968;margin:8px 0 0;">${escape(video.title)} · ${escape(video.channel)} · ${escape(video.duration)}</p>` : ''}
+    ${fact ? `<p style="font-size:15px;line-height:1.6;margin:16px 0 0;"><strong>Crypto fact.</strong> ${escape(fact)}</p>` : ''}
     ${bitcoinChart(market)}
   </td></tr>
   <tr><td style="${pad}">

@@ -58,7 +58,7 @@ export function createEmailSubscriptions(file: string, origin: string, send: Sen
         <p><label><input type="checkbox" name="topic" value="sol"> SOL price alerts</label></p>
         <p><label>USD target for SOL alerts <input type="number" name="target" min="0.01" max="1000000" step="0.01"></label></p>
         <p><label>Alert when SOL crosses <select name="direction"><option value="above">Above target</option><option value="below">Below target</option></select></label></p>
-        <p><label><input type="checkbox" name="topic" value="daily"> Novi Daily (SOL market snapshot and a beginner lesson)</label></p>
+        <p><label><input type="checkbox" name="topic" value="daily"> Novi Daily (crypto news, BTC and ETH market snapshot, and a beginner lesson)</label></p>
         </fieldset><p><button class="primary">Send confirmation email</button></p>
       </form><p>You can unsubscribe from any Novi email. Paper trading is available without signing up.</p>`);
   }

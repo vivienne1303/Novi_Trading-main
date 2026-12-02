@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { fetchPrices } from '../priceFeed.js';
 import { loadDailyMarket, marketSource, marketSourceUrl, marketWindow, percent, priceChange,
   singaporeTime, usd, type DailyMarket } from './dailyMarket.js';
-import { renderDailyEmail, finalizeDailyEmail, type DailyStory } from './dailyEmailTemplate.js';
+import { renderDailyEmail, finalizeDailyEmail, type DailyStory, type LessonVideo } from './dailyEmailTemplate.js';
+import type { DailyLesson } from './dailyLessons.js';
 import type { Sender, Subscription } from './emailSubscriptions.js';
 
 type Quote = { price: number; source: string; timestamp: number; slot: number; change24h?: number };
@@ -16,14 +17,29 @@ type Delivery = {
   text: string;
   html?: string;
   queuedAt: number;
+  reviewedDaily?: true;
 };
-type State = { observations: Record<string, Observation>; digestDay?: string; outbox: Delivery[] };
+type State = { observations: Record<string, Observation>; digestDay?: string; lastDaily?: DailyContent; outbox: Delivery[] };
 const minute = 60_000;
+const hour = 60 * minute;
 const day = 24 * 60 * minute;
 const maxQuoteAge = 2 * minute;
 const maxDeliveryAge = 23 * 60 * minute;
 const informational = 'For information only. This email does not provide investment advice.';
 const sol = 'So11111111111111111111111111111111111111112';
+const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Singapore',
+  year: 'numeric', month: '2-digit', day: '2-digit' });
+const localClock = new Intl.DateTimeFormat('en-SG', { timeZone: 'Asia/Singapore',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+type DailyContent = { story: string; lesson: string; video: string; fact: string };
+type ReviewedEdition = { date: string; story: DailyStory; lesson: DailyLesson; video: LessonVideo; fact: string };
+const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+const dailyContent = (edition: ReviewedEdition): DailyContent => ({
+  story: edition.story.url,
+  lesson: normalize(edition.lesson.title),
+  video: edition.video.url,
+  fact: normalize(edition.fact),
+});
 
 function freshQuote(quote: Quote, now: number) {
   return Number.isSafeInteger(quote.slot) && quote.slot > 0 &&
@@ -31,13 +47,13 @@ function freshQuote(quote: Quote, now: number) {
     Number.isFinite(quote.timestamp) && quote.timestamp <= now && now - quote.timestamp <= maxQuoteAge;
 }
 
-export function buildNoviDaily(market: DailyMarket, articles: unknown, now = Date.now()) {
-  const date = new Date(now).toISOString().slice(0, 10);
-  const story = selectDailyStory(articles, Date.parse(date));
+export function buildNoviDaily(market: DailyMarket, articles: unknown, now = Date.now(), reviewed?: ReviewedEdition) {
+  const date = reviewed?.date ?? new Date(now).toISOString().slice(0, 10);
+  const story = reviewed?.story ?? selectDailyStory(articles, Date.parse(date));
   if (!story) throw new Error('Novi Daily requires a reviewed headline from the previous UTC day');
-  if (!Number.isSafeInteger(market.end) || market.end > now || now - market.end >= 3_600_000 ||
+  if (!Number.isSafeInteger(market.end) || market.end > now || now - market.end >= hour ||
       ![market.btc, market.eth].every(prices => prices.length === 25 &&
-        prices.every(price => Number.isFinite(price) && price > 0))) {
+        Array.from(prices).every(price => Number.isFinite(price) && price > 0))) {
     throw new Error('Novi Daily requires complete, current BTC and ETH hourly prices');
   }
 
@@ -46,23 +62,27 @@ export function buildNoviDaily(market: DailyMarket, articles: unknown, now = Dat
   const endPrice = usd.format(btc.at(-1)!);
   const change = percent.format(priceChange(btc) / 100);
   const range = `${usd.format(Math.min(...btc))} to ${usd.format(Math.max(...btc))}`;
-  const lesson = {
+  const lesson = reviewed?.lesson ?? {
     title: 'What does a 24-hour change measure?',
     text: `Bitcoin started at ${startPrice} and ended at ${endPrice}, a change of ${change}. ` +
       `To get that percentage, subtract the starting price from the ending price, divide by the starting price, and multiply by 100. ` +
       `The hourly closes ranged from ${range}. Read the dots from left to right to see how the price moved between the two endpoints.`,
   };
+  const video = reviewed?.video;
+  const editionZone = reviewed ? 'SGT' : undefined;
   return {
     subject: `Novi Daily · ${date}`,
-    html: renderDailyEmail({ date, market, lesson, story }),
+    html: renderDailyEmail({ date, market, lesson, story, video, fact: reviewed?.fact, editionZone }),
     text: [
-      `Novi Daily | ${date} UTC`, '',
+      `Novi Daily | ${date} ${editionZone ?? 'UTC'}`, '',
       story.title, `Why it matters. ${story.whyItMatters}`, `Published ${story.publishedAt}`, story.url,
       '', `Market snapshot · ${singaporeTime.format(end)} SGT`,
       ...([['BTC', btc], ['ETH', eth]] as const).map(([symbol, prices]) =>
         `${symbol}: ${usd.format(prices.at(-1)!)} USD · ${percent.format(priceChange(prices) / 100)} over 24 hours`),
       `Source: ${marketSource} hourly closes · ${marketSourceUrl}`,
       '', `Beginner lesson: ${lesson.title}`, lesson.text,
+      ...(video ? [`Watch on YouTube: ${video.title} (${video.channel}, ${video.duration})`, video.url] : []),
+      ...(reviewed ? [`Crypto fact: ${reviewed.fact}`] : []),
       `Chart window: ${singaporeTime.format(end - marketWindow)} SGT to ${singaporeTime.format(end)} SGT`,
       `Bitcoin hourly closes (USD): ${btc.map(price => usd.format(price)).join(' → ')}`,
     ].join('\n'),
@@ -119,34 +139,41 @@ export function createEmailDelivery(file: string, origin: string, subscriptions:
   }
 
   async function digest(load: () => Promise<{ market: DailyMarket; articles?: unknown }>, time?: number) {
-    const date = new Date(time ?? Date.now()).toISOString().slice(0, 10);
+    const tick = time ?? Date.now();
+    if (localClock.format(tick) !== '10:00') return;
+    const date = localDate.format(tick);
     if (state.digestDay && state.digestDay >= date) return;
     if (!subscriptions().some(row => row.active.includes('daily'))) return;
     const { market, articles } = await load();
     const now = time ?? Date.now();
-    if (new Date(now).toISOString().slice(0, 10) !== date || (state.digestDay && state.digestDay >= date)) return;
-    if (!selectDailyStory(articles, Date.parse(date))) return;
-    const edition = buildNoviDaily(market, articles, now);
+    if (localDate.format(now) !== date || localClock.format(now) !== '10:00' ||
+        (state.digestDay && state.digestDay >= date)) return;
+    const reviewed = selectReviewedEdition(articles, date, now, state.lastDaily);
+    if (!reviewed || market.end !== Math.floor(now / hour) * hour) return;
+    const edition = buildNoviDaily(market, articles, now, reviewed);
     // Read current consent again after fetching articles.
-    const deliveries = subscriptions().filter(row => row.active.includes('daily')).map(row => ({
-      id: `digest/${date}/${createHash('sha256').update(row.unsubscribeToken).digest('hex')}`,
+    const recipients = new Map(subscriptions().filter(row => row.active.includes('daily'))
+      .map(row => [row.email.trim().toLowerCase(), row]));
+    const deliveries: Delivery[] = Array.from(recipients, ([email, row]) => ({
+      id: `digest/${date}/${createHash('sha256').update(email).digest('hex')}`,
       subscriber: row.unsubscribeToken,
       ...edition,
       queuedAt: now,
+      reviewedDaily: true,
     }));
-    save({ ...state, digestDay: date, outbox: [...state.outbox, ...deliveries] });
+    save({ ...state, digestDay: date, lastDaily: dailyContent(reviewed), outbox: [...state.outbox, ...deliveries] });
   }
 
   async function flush(time?: number, includeDaily = true) {
     const now = time ?? Date.now();
     const current = state.outbox.filter(item => now < item.queuedAt + maxDeliveryAge &&
-      (item.ruleId || (item.subject.startsWith('Novi Daily · ') && Math.floor(item.queuedAt / day) === Math.floor(now / day))));
+      (item.ruleId || (item.reviewedDaily && localDate.format(item.queuedAt) === localDate.format(now))));
     if (current.length !== state.outbox.length) save({ ...state, outbox: current });
     // Process a bounded batch per tick so large digests cannot block price polling.
     const batch = state.outbox.filter(item => item.ruleId || includeDaily).slice(0, 20);
     const retry: Delivery[] = [];
     for (const item of batch) {
-      if (!item.ruleId && Math.floor(item.queuedAt / day) !== Math.floor(((time ?? Date.now()) + minute) / day)) continue;
+      if (!item.ruleId && localDate.format(item.queuedAt) !== localDate.format(time ?? Date.now())) continue;
       const row = subscriptions().find(row => row.unsubscribeToken === item.subscriber);
       const eligible = item.ruleId ? row?.active.includes('sol') && row.rule?.id === item.ruleId : row?.active.includes('daily');
       if (row && eligible) {
@@ -195,6 +222,38 @@ function selectDailyStory(input: unknown = [], end: number): DailyStory | undefi
   return articles.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0];
 }
 
+function selectReviewedEdition(input: unknown, date: string, now: number, previous?: DailyContent): ReviewedEdition | undefined {
+  if (!Array.isArray(input)) return;
+  const editions: ReviewedEdition[] = [];
+  for (const item of input) {
+    if (item?.editionDate !== date || item.approved !== true ||
+        typeof item.reviewedAt !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(item.reviewedAt)) continue;
+    const story = selectDailyStory([item], now);
+    const reviewedAt = Date.parse(item.reviewedAt);
+    if (!story || !Number.isFinite(reviewedAt) || reviewedAt > now ||
+        reviewedAt < Date.parse(story.publishedAt)) continue;
+    const { lesson, video, fact } = item;
+    const fields = [lesson?.title, lesson?.text, video?.title, video?.channel, fact];
+    if (!fields.every(value => typeof value === 'string' && value.trim().length > 0) ||
+        fact.length > 350 || lesson.title.length > 200 || lesson.text.length > 1500 ||
+        video.title.length > 200 || video.channel.length > 150 ||
+        typeof video.duration !== 'string' || !/^\d{1,2}:[0-5]\d$/.test(video.duration) ||
+        typeof video.url !== 'string') continue;
+    let url: URL;
+    try { url = new URL(video.url); } catch { continue; }
+    if (url.origin !== 'https://www.youtube.com' || url.username || url.password ||
+        url.pathname !== '/watch' || !/^[\w-]{11}$/.test(url.searchParams.get('v') ?? '')) continue;
+    editions.push({ date, story, fact: fact.trim(), lesson: { title: lesson.title.trim(), text: lesson.text.trim() },
+      video: { title: video.title.trim(), channel: video.channel.trim(), duration: video.duration,
+        url: `https://www.youtube.com/watch?v=${url.searchParams.get('v')}` } });
+  }
+  return editions.sort((a, b) => b.story.publishedAt.localeCompare(a.story.publishedAt)).find(edition => {
+    if (!previous) return true;
+    const content = dailyContent(edition);
+    return !Object.entries(content).some(([field, value]) => previous[field as keyof DailyContent] === value);
+  });
+}
+
 export async function solQuote(rpc: string): Promise<Quote | null> {
   const [point] = await fetchPrices([sol], { jupiterOnly: true });
   if (!point?.slot || !Number.isSafeInteger(point.slot) || point.slot <= 0) return null;
@@ -235,10 +294,13 @@ export function startEmailDelivery(file: string, origin: string, subscriptions: 
     const quote = await solQuote(rpc);
     if (quote) delivery.observe(quote);
   });
-  if (dailyEnabled) schedule('Novi Daily', 15 * minute, async () => {
-    await delivery.digest(() => loadDailyEditionInputs(feed));
+  schedule('outbox', dailyEnabled ? 10_000 : minute, async () => {
+    try {
+      if (dailyEnabled) await delivery.digest(() => loadDailyEditionInputs(feed));
+    } finally {
+      await delivery.flush(undefined, dailyEnabled);
+    }
   });
-  schedule('outbox', minute, async () => { await delivery.flush(undefined, dailyEnabled); });
 }
 
 // The configured editorial feed supplies fact-checked headlines and original explanations.

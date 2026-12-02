@@ -67,7 +67,7 @@ const previewFiles: ReadonlyMap<string, string> = new Map([
 ]);
 const server = createServer(async (req,res) => {
   res.setHeader('Cache-Control','no-store'); res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://novi-paper-public.onrender.com/email-signup");
   const send = (status:number, data:unknown) => { res.writeHead(status,{'Content-Type':'application/json'}); res.end(JSON.stringify(data)); };
   const url = new URL(req.url || '/', 'http://localhost');
   try {
